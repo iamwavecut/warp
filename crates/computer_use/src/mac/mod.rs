@@ -13,10 +13,10 @@ use post::PostTarget;
 use util::{display_scale_factor_for_window, main_display_scale_factor};
 use warpui_core::r#async::Timer;
 
-// Video recording is not yet implemented on macOS; reuse the no-op recorder.
+pub(super) mod recording;
 use crate::click_sequence::ClickSequence;
-pub use crate::noop::Recorder;
 use crate::{Action, ActionResult, Options, Target, TargetedAction};
+pub use recording::Recorder;
 
 pub fn is_supported_on_current_platform() -> bool {
     true

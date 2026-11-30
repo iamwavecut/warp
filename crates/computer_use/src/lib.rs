@@ -5,8 +5,7 @@ mod click_sequence;
 #[cfg_attr(windows, path = "windows/mod.rs")]
 #[cfg(not(noop))]
 mod imp;
-// Env-var-gated mock recorder for exercising the recording UI on macOS,
-// where real capture is unsupported.
+// Env-var-gated mock recorder for exercising the recording UI without capture.
 #[cfg(macos)]
 mod mock;
 mod noop;
@@ -341,6 +340,8 @@ impl Default for RecordingConfig {
 pub struct RecordingHandle {
     width: u32,
     height: u32,
+    #[cfg(target_os = "macos")]
+    capture: Option<imp::recording::Capture>,
     // The live capture process plus the fields used to finalize it are only
     // populated by the real Linux recorder; the no-op recorders never construct
     // a handle.
@@ -355,7 +356,12 @@ pub struct RecordingHandle {
 impl RecordingHandle {
     #[cfg(all(feature = "test-util", not(linux)))]
     pub fn new_test(width: u32, height: u32) -> Self {
-        Self { width, height }
+        Self {
+            width,
+            height,
+            #[cfg(target_os = "macos")]
+            capture: None,
+        }
     }
 
     /// The applied capture width in pixels.

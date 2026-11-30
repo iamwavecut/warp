@@ -143,9 +143,17 @@ impl Session {
             background_enabled: false,
         };
         let actor = self.actor.get_or_insert_with(|| (self.actor_factory)());
+        #[cfg(target_os = "macos")]
+        let action_started = std::time::Instant::now();
         let result = actor.perform_actions(&targeted, options).await;
         match result {
             Ok(result) => {
+                #[cfg(target_os = "macos")]
+                if !targeted.is_empty()
+                    && let Some(recording) = &mut self.recording
+                {
+                    recording.successful_action(action_started);
+                }
                 self.held.apply(&plan.actions);
                 if plan.capture == Capture::FullScreen
                     && let Some(screenshot) = &result.screenshot

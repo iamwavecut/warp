@@ -37,6 +37,8 @@ impl crate::Recorder for Recorder {
         Ok(RecordingHandle {
             width: 1280,
             height: 720,
+            #[cfg(target_os = "macos")]
+            capture: None,
         })
     }
 
