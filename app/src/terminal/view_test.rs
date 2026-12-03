@@ -5666,6 +5666,9 @@ fn submit_cli_agent_rich_input_opencode_defers_enter_and_close() {
 
 #[test]
 fn drag_drop_image_in_cli_agent_long_running_command_pastes_via_clipboard() {
+    use futures::channel::oneshot;
+    use warpui::r#async::FutureExt as _;
+
     // Regression test: dropping an image file into a tab where a CLI agent
     // (e.g. Claude Code) is the foreground long-running process should
     // mirror the Cmd+V image-paste path — write the image to the system
@@ -5675,13 +5678,9 @@ fn drag_drop_image_in_cli_agent_long_running_command_pastes_via_clipboard() {
         initialize_app_for_terminal_view(&mut app);
         let _agent_view = FeatureFlag::AgentView.override_enabled(true);
 
-        // The new path actually reads the file off disk, so we need a real
-        // file. Bytes don't have to be a valid PNG.
-        let mut image_path = std::env::temp_dir();
-        image_path.push(format!(
-            "warp-test-cli-agent-drop-{}.png",
-            std::process::id()
-        ));
+        // The in-memory clipboard accepts image bytes without decoding them.
+        let image_dir = tempfile::tempdir().expect("create image directory");
+        let image_path = image_dir.path().join("image.png");
         std::fs::write(&image_path, b"fake-png-bytes").expect("write tmp image");
         let image_path_str = image_path.to_string_lossy().into_owned();
 
@@ -5689,10 +5688,15 @@ fn drag_drop_image_in_cli_agent_long_running_command_pastes_via_clipboard() {
 
         let pty_writes: Rc<RefCell<Vec<Vec<u8>>>> = Rc::new(RefCell::new(Vec::new()));
         let writes = pty_writes.clone();
+        let (paste_tx, paste_rx) = oneshot::channel();
+        let mut paste_tx = Some(paste_tx);
         app.update(|ctx| {
             ctx.subscribe_to_view(&terminal, move |_, event, _| {
                 if let Event::WriteBytesToPty { bytes } = event {
                     writes.borrow_mut().push(bytes.to_vec());
+                    if let Some(paste_tx) = paste_tx.take() {
+                        let _ = paste_tx.send(());
+                    }
                 }
             });
         });
@@ -5734,24 +5738,29 @@ fn drag_drop_image_in_cli_agent_long_running_command_pastes_via_clipboard() {
             view.drag_and_drop_files(&[image_path_str], ctx);
         });
 
-        // The paste flow is async (off-thread file read, then hop back to
-        // the view to write the clipboard + paste keystroke). Wait for the
-        // single PTY write of the platform-appropriate paste byte: 0x16
-        // (Ctrl+V) on macOS/Linux, or `ESC v` on Windows. Without the fix
-        // a shell-escaped path string is written here instead.
+        let paste_result = paste_rx.with_timeout(Duration::from_secs(5)).await;
+        assert!(
+            matches!(paste_result, Ok(Ok(()))),
+            "paste notification failed: {paste_result:?}; image: {image_path:?}; PTY writes: {:?}",
+            pty_writes.borrow()
+        );
         let expected_paste_bytes: Vec<u8> = if cfg!(windows) {
             vec![0x1b, b'v']
         } else {
             vec![0x16]
         };
-        assert_eventually!(
-            pty_writes.borrow().len() == 1 && pty_writes.borrow()[0] == expected_paste_bytes,
-            "expected single paste-keystroke PTY write {:?}; got {:?}",
-            expected_paste_bytes,
-            pty_writes.borrow()
+        assert_eq!(
+            *pty_writes.borrow(),
+            vec![expected_paste_bytes],
+            "expected a single paste-keystroke PTY write"
         );
 
-        std::fs::remove_file(&image_path).ok();
+        app.update(|ctx| {
+            let clipboard = ctx.clipboard().read();
+            let images = clipboard.images.expect("clipboard should contain an image");
+            assert_eq!(images.len(), 1);
+            assert_eq!(images[0].data, b"fake-png-bytes");
+        });
     })
 }
 
