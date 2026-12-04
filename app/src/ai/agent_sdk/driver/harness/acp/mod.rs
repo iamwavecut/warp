@@ -364,14 +364,17 @@ impl HarnessRunner for AcpHarnessRunner {
         let command = bridge_command(listener.launch_file(), shell_family)
             .map_err(|error| self.setup_failed(format!("{error:#}")))?;
         let terminal_driver = self.terminal_driver.clone();
+        log::info!("ACP harness startup: stage=terminal_command event=started");
         let command_handle = foreground
             .spawn(move |_, ctx| {
                 terminal_driver.update(ctx, |driver, ctx| driver.execute_command(&command, ctx))
             })
             .await??
             .await?;
+        log::info!("ACP harness startup: stage=terminal_command event=completed");
 
         let handshake_started = instant::Instant::now();
+        log::info!("ACP harness startup: stage=local_bridge event=started");
         let (reader, writer) = match listener.accept(HANDSHAKE_TIMEOUT).await {
             Ok(halves) => halves,
             Err(error) => {
@@ -379,6 +382,7 @@ impl HarnessRunner for AcpHarnessRunner {
                 return Err(self.setup_failed(format!("{error:#}")));
             }
         };
+        log::info!("ACP harness startup: stage=local_bridge event=completed");
         drop(listener);
         let request_context = Arc::new(AgentRequestContext {
             foreground: foreground.clone(),

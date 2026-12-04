@@ -24,6 +24,19 @@ pub struct WebSocket(WebSocketStream<ClientStream<TcpStream>>);
 static CLIENT_CONFIG: std::sync::LazyLock<Result<Arc<rustls::ClientConfig>, rustls::Error>> =
     std::sync::LazyLock::new(|| Ok(Arc::new(rustls::ClientConfig::with_platform_verifier()?)));
 
+#[cfg(test)]
+#[test]
+fn tls_prefers_hybrid_key_exchange_with_classical_fallback() {
+    let config = CLIENT_CONFIG.as_ref().unwrap();
+    let groups = &config.crypto_provider().kx_groups;
+    assert_eq!(groups[0].name(), rustls::NamedGroup::X25519MLKEM768);
+    assert!(
+        groups
+            .iter()
+            .any(|group| group.name() == rustls::NamedGroup::X25519)
+    );
+}
+
 /// Connects to a WebSocket address (optionally secured by TLS).
 ///
 /// When `HTTPS_PROXY`, `HTTP_PROXY`, or `ALL_PROXY` environment variables are set,
