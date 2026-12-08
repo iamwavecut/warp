@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+bootstrap="${1:-$root/app/assets/bundled/bootstrap/bash.sh}"
+bash_bin="${BASH_TEST_BINARY:-bash}"
+
+output=$(WARP_TEST_BOOTSTRAP="$bootstrap" "$bash_bin" --noprofile --norc -i 2>/dev/null <<'BASH'
+unset HISTFILE
+source <(sed -n '/^ function define_bashpreexec_functions()/,/^ }/p' "$WARP_TEST_BOOTSTRAP")
+define_bashpreexec_functions
+fixture_preexec() { printf 'HOOK:%s\n' "$1"; }
+preexec_functions=(fixture_preexec)
+__bp_delay_install=1; PS1=; PS2=; PROMPT_COMMAND=('__bp_interactive_mode' ':'); trap '__bp_preexec_invoke_exec "$_"' DEBUG
+printf 'USER_COMMAND_RUN\n'
+exit
+BASH
+)
+
+count=$(printf '%s\n' "$output" | awk '/^HOOK:.*USER_COMMAND_RUN/{n++} END{print 0+n}')
+if [[ "$count" != 1 ]] || ! grep -qx USER_COMMAND_RUN <<<"$output"; then
+    printf 'Expected the user command and exactly one preexec callback, got %s callbacks.\n' "$count" >&2
+    exit 1
+fi
+printf 'Trailing PROMPT_COMMAND callback preserved exactly one preexec invocation.\n'
