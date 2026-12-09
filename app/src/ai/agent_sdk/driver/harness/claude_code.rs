@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 use warp_cli::agent::Harness;
+use warp_terminal::shell::ShellType;
 use warpui::{ModelHandle, ModelSpawner};
 
 use crate::ai::ambient_agents::{AmbientAgentTaskId, task::HarnessModelConfig};
@@ -112,7 +113,15 @@ fn claude_command(
     prompt_path: &str,
     system_prompt_path: Option<&str>,
     mcp_config_path: Option<&str>,
+    powershell: bool,
 ) -> String {
+    let quote_path = |path: &str| {
+        if powershell {
+            format!("'{}'", path.replace('\'', "''"))
+        } else {
+            format!("'{path}'")
+        }
+    };
     let session_flag = if is_resume {
         format!("--resume {session_id}")
     } else {
@@ -120,12 +129,19 @@ fn claude_command(
     };
     let mut cmd = format!("{cli_name} {session_flag} --dangerously-skip-permissions");
     if let Some(sp_path) = system_prompt_path {
-        let _ = write!(cmd, " --append-system-prompt-file '{sp_path}'");
+        let _ = write!(cmd, " --append-system-prompt-file {}", quote_path(sp_path));
     }
     if let Some(mcp_path) = mcp_config_path {
-        let _ = write!(cmd, " --mcp-config '{mcp_path}'");
+        let _ = write!(cmd, " --mcp-config {}", quote_path(mcp_path));
     }
-    format!("{cmd} < '{prompt_path}'")
+    let path = quote_path(prompt_path);
+    if powershell {
+        format!(
+            "& {{ $OutputEncoding = [System.Text.UTF8Encoding]::new($false); Get-Content -LiteralPath {path} -Raw -Encoding UTF8 | {cmd} }}"
+        )
+    } else {
+        format!("{cmd} < {path}")
+    }
 }
 
 /// Runtime state of a [`ClaudeHarnessRunner`].
@@ -138,6 +154,7 @@ enum ClaudeRunnerState {
 
 struct ClaudeHarnessRunner {
     command: String,
+    powershell_command: String,
     cli_name: String,
     /// Held so the temp file is cleaned up when the runner is dropped.
     _temp_prompt_file: NamedTempFile,
@@ -212,6 +229,16 @@ impl ClaudeHarnessRunner {
                 &prompt_path,
                 system_prompt_path.as_deref(),
                 mcp_config_path.as_deref(),
+                false,
+            ),
+            powershell_command: claude_command(
+                cli_command,
+                &session_id,
+                is_resume,
+                &prompt_path,
+                system_prompt_path.as_deref(),
+                mcp_config_path.as_deref(),
+                true,
             ),
             cli_name: cli_command.to_string(),
             _temp_prompt_file: temp_file,
@@ -269,11 +296,22 @@ impl HarnessRunner for ClaudeHarnessRunner {
         foreground: &ModelSpawner<AgentDriver>,
     ) -> Result<CommandHandle, AgentDriverError> {
         let command = self.command.clone();
+        let powershell_command = self.powershell_command.clone();
         let terminal_driver = self.terminal_driver.clone();
         log::info!("Claude harness startup: stage=terminal_command event=started");
         let command_handle = match foreground
             .spawn(move |_, ctx| {
-                terminal_driver.update(ctx, |driver, ctx| driver.execute_command(&command, ctx))
+                terminal_driver.update(ctx, |driver, ctx| {
+                    let command = if matches!(
+                        driver.active_session_shell_type(ctx),
+                        Some(ShellType::PowerShell)
+                    ) {
+                        &powershell_command
+                    } else {
+                        &command
+                    };
+                    driver.execute_command(command, ctx)
+                })
             })
             .await??
             .await

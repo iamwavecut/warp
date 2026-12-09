@@ -223,9 +223,7 @@ impl ThirdPartyHarness for AcpHarness {
             error,
         })?;
 
-        // ACP has no system-prompt channel of its own, so every server-composed block that the
-        // harness bootstrap did not already place is folded into the user turn ahead of the
-        // prompt itself.
+        // Keep the first-turn fallback for adapters without a session system prompt.
         let system_prompt_in_turn = match self.harness {
             Harness::Claude | Harness::Oz | Harness::OpenCode | Harness::Pi | Harness::Unknown => {
                 system_prompt
@@ -243,12 +241,24 @@ impl ThirdPartyHarness for AcpHarness {
         .filter(|part| !part.trim().is_empty())
         .collect::<Vec<_>>()
         .join("\n\n");
+        let claude_system_prompt = (self.harness == Harness::Claude)
+            .then_some(system_prompt)
+            .flatten()
+            .map(str::to_owned);
+        let prompt_without_system = [resumption_prompt, context, Some(prompt)]
+            .into_iter()
+            .flatten()
+            .filter(|part| !part.trim().is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
         let attachments = AttachmentResolver::default();
         Ok(Box::new(AcpHarnessRunner {
             harness: self.harness,
             launch: self.launch.clone(),
             user_prompt: prompt.to_owned(),
             prompt_text,
+            claude_system_prompt,
+            prompt_without_system,
             harness_working_dir: harness_working_dir.to_path_buf(),
             task_id,
             terminal_driver,
@@ -276,6 +286,8 @@ pub(crate) struct AcpHarnessRunner {
     user_prompt: String,
     /// The full text sent to the agent, including server-composed context.
     prompt_text: String,
+    claude_system_prompt: Option<String>,
+    prompt_without_system: String,
     harness_working_dir: PathBuf,
     task_id: Option<AmbientAgentTaskId>,
     terminal_driver: ModelHandle<TerminalDriver>,
@@ -447,17 +459,20 @@ impl HarnessRunner for AcpHarnessRunner {
                 initialize.protocol_version,
                 initialize.auth_methods.len(),
             );
+            let meta = initialize.agent_capabilities.claude_system_prompt(self.claude_system_prompt.as_deref());
+            let sent_system_prompt = meta.is_some();
             let session: NewSessionResponse = connection
                 .request(
                     protocol::METHOD_SESSION_NEW,
                     NewSessionParams {
                         cwd: self.harness_working_dir.display().to_string(),
                         mcp_servers: self.mcp_servers.clone(),
+                        meta,
                     },
                 )
                 .await
                 .context("session/new failed")?;
-            Ok::<_, anyhow::Error>(session.session_id)
+            Ok::<_, anyhow::Error>((session.session_id, sent_system_prompt))
         }
         .fuse();
         pin_mut!(handshake);
@@ -468,7 +483,7 @@ impl HarnessRunner for AcpHarnessRunner {
                 Err(anyhow!("the agent did not complete its handshake within {HANDSHAKE_TIMEOUT:?}"))
             }
         };
-        let session_id = match session_id {
+        let (session_id, sent_system_prompt) = match session_id {
             Ok(session_id) => session_id,
             Err(error) => {
                 connection.close().await;
@@ -539,7 +554,11 @@ impl HarnessRunner for AcpHarnessRunner {
             run_id,
             turn: Mutex::new(turn),
             session_id,
-            prompt_text: self.prompt_text.clone(),
+            prompt_text: if sent_system_prompt {
+                self.prompt_without_system.clone()
+            } else {
+                self.prompt_text.clone()
+            },
             attachments: self.attachments.clone(),
         };
         background

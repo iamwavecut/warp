@@ -3,6 +3,27 @@ use serde_json::json;
 use super::*;
 
 #[test]
+fn claude_session_open_requests_use_unsnapshotted_prompt_only_if_supported() {
+    for (caps, expected) in [
+        (json!({}), None),
+        (
+            json!({"sessionCapabilities": {"systemPrompt": {}}}),
+            Some(json!({"systemPrompt": {"append": "local instructions", "snapshot": false}})),
+        ),
+    ] {
+        let caps: AgentCapabilities = serde_json::from_value(caps).unwrap();
+        let params = NewSessionParams {
+            cwd: ".".to_owned(),
+            mcp_servers: vec![],
+            meta: caps.claude_system_prompt(Some("local instructions")),
+        };
+        let json = serde_json::to_value(params).unwrap();
+        assert_eq!(json.get("_meta"), expected.as_ref());
+        assert!(json.get("systemPrompt").is_none());
+    }
+}
+
+#[test]
 fn parses_pi_acp_initialize_response() {
     let response: InitializeResponse = serde_json::from_value(json!({
         "protocolVersion": 1,

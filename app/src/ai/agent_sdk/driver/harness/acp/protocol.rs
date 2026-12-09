@@ -59,9 +59,29 @@ pub(super) struct InitializeResponse {
 pub(super) struct AgentCapabilities {
     pub load_session: bool,
     pub prompt_capabilities: PromptCapabilities,
+    session_capabilities: SessionCapabilities,
     /// Capabilities this client does not model (e.g. `mcpCapabilities`), kept for logging.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, Value>,
+}
+
+#[derive(Deserialize, Default, Debug, Clone)]
+#[serde(rename_all = "camelCase", default)]
+struct SessionCapabilities {
+    system_prompt: Option<Value>,
+}
+
+impl AgentCapabilities {
+    pub(super) fn claude_system_prompt(&self, prompt: Option<&str>) -> Option<SessionRequestMeta> {
+        let append = prompt.filter(|text| !text.trim().is_empty())?;
+        self.session_capabilities.system_prompt.as_ref()?;
+        Some(SessionRequestMeta {
+            system_prompt: LaunchSystemPrompt {
+                append: append.to_owned(),
+                snapshot: false,
+            },
+        })
+    }
 }
 
 /// The prompt content kinds the agent accepts beyond text and resource links, which every ACP
@@ -86,6 +106,20 @@ pub(super) struct AgentInfo {
 pub(super) struct NewSessionParams {
     pub cwd: String,
     pub mcp_servers: Vec<McpServer>,
+    #[serde(rename = "_meta", skip_serializing_if = "Option::is_none")]
+    pub meta: Option<SessionRequestMeta>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct SessionRequestMeta {
+    system_prompt: LaunchSystemPrompt,
+}
+
+#[derive(Serialize)]
+struct LaunchSystemPrompt {
+    append: String,
+    snapshot: bool,
 }
 
 #[derive(Serialize, Clone)]

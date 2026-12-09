@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 use warp_cli::agent::Harness;
+use warp_terminal::shell::ShellType;
 use warpui::{ModelHandle, ModelSpawner, SingletonEntity};
 
 use crate::ai::ambient_agents::{AmbientAgentTaskId, task::HarnessModelConfig};
@@ -100,16 +101,25 @@ impl ThirdPartyHarness for CodexHarness {
 /// prompts so the agent can run autonomously.
 /// `Some(session_id)` indicates that we want to resume that prior session. Unlike claude,
 /// codex does not support assigning a session_id to a new conversation.
-fn codex_command(cli_name: &str, session_id: Option<&Uuid>, prompt_path: &str) -> String {
+fn codex_command(
+    cli_name: &str,
+    session_id: Option<&Uuid>,
+    prompt_path: &str,
+    powershell: bool,
+) -> String {
+    let prompt = if powershell {
+        let path = prompt_path.replace('\'', "''");
+        format!(r#""$(Get-Content -LiteralPath '{path}' -Raw -Encoding UTF8)""#)
+    } else {
+        format!(r#""$(cat '{prompt_path}')""#)
+    };
     match session_id {
         Some(session_id) => format!(
             "{cli_name} resume --dangerously-bypass-approvals-and-sandbox {session_id} \
-             \"$(cat '{prompt_path}')\""
+             {prompt}"
         ),
         None => {
-            format!(
-                "{cli_name} --dangerously-bypass-approvals-and-sandbox \"$(cat '{prompt_path}')\""
-            )
+            format!("{cli_name} --dangerously-bypass-approvals-and-sandbox {prompt}")
         }
     }
 }
@@ -121,6 +131,7 @@ enum CodexRunnerState {
 
 struct CodexHarnessRunner {
     command: String,
+    powershell_command: String,
     cli_name: String,
     /// Held so the temp file is cleaned up when the runner is dropped.
     _temp_prompt_file: NamedTempFile,
@@ -148,7 +159,7 @@ impl CodexHarnessRunner {
 
         let session_id = local_resume.as_ref().and_then(|resume| resume.session_id);
 
-        let command = codex_command(cli_command, session_id.as_ref(), &prompt_path);
+        let command = codex_command(cli_command, session_id.as_ref(), &prompt_path, false);
 
         let session_id_cell: OnceLock<Uuid> = OnceLock::new();
         if let Some(id) = session_id {
@@ -157,6 +168,7 @@ impl CodexHarnessRunner {
 
         Ok(Self {
             command,
+            powershell_command: codex_command(cli_command, session_id.as_ref(), &prompt_path, true),
             cli_name: cli_command.to_string(),
             _temp_prompt_file: temp_file,
             terminal_driver,
@@ -230,10 +242,21 @@ impl HarnessRunner for CodexHarnessRunner {
         foreground: &ModelSpawner<AgentDriver>,
     ) -> Result<CommandHandle, AgentDriverError> {
         let command = self.command.clone();
+        let powershell_command = self.powershell_command.clone();
         let terminal_driver = self.terminal_driver.clone();
         let command_handle = foreground
             .spawn(move |_, ctx| {
-                terminal_driver.update(ctx, |driver, ctx| driver.execute_command(&command, ctx))
+                terminal_driver.update(ctx, |driver, ctx| {
+                    let command = if matches!(
+                        driver.active_session_shell_type(ctx),
+                        Some(ShellType::PowerShell)
+                    ) {
+                        &powershell_command
+                    } else {
+                        &command
+                    };
+                    driver.execute_command(command, ctx)
+                })
             })
             .await??
             .await?;

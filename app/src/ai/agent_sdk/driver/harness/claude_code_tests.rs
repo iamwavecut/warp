@@ -9,7 +9,7 @@ use super::*;
 #[test]
 fn claude_command_uses_session_id_when_not_resuming() {
     let uuid = Uuid::new_v4();
-    let cmd = claude_command("claude", &uuid, false, "/tmp/prompt.txt", None, None);
+    let cmd = claude_command("claude", &uuid, false, "/tmp/prompt.txt", None, None, false);
     assert!(
         cmd.contains(&format!("--session-id {uuid}")),
         "expected --session-id flag in non-resume command, got: {cmd}"
@@ -30,6 +30,7 @@ fn claude_command_pipes_prompt_path() {
         "/tmp/prompt with spaces.txt",
         None,
         None,
+        false,
     );
     assert!(
         cmd.contains("< '/tmp/prompt with spaces.txt'"),
@@ -44,10 +45,28 @@ fn claude_command_pipes_prompt_path() {
 #[test]
 fn claude_command_uses_resume_id_when_resuming() {
     let uuid = Uuid::new_v4();
-    let cmd = claude_command("claude", &uuid, true, "/tmp/prompt.txt", None, None);
+    let cmd = claude_command("claude", &uuid, true, "/tmp/prompt.txt", None, None, false);
     assert!(cmd.contains(&format!("--resume {uuid}")), "got: {cmd}");
     assert!(!cmd.contains("--session-id"), "got: {cmd}");
     assert!(cmd.contains("< '/tmp/prompt.txt'"), "got: {cmd}");
+}
+
+#[test]
+fn powershell_claude_pipes_utf8_and_quotes_config_paths() {
+    let cmd = claude_command(
+        "claude",
+        &Uuid::nil(),
+        true,
+        "C:/user's prompt.txt",
+        Some("C:/user's system.txt"),
+        Some("C:/user's mcp.json"),
+        true,
+    );
+    assert!(cmd.contains(
+        "Get-Content -LiteralPath 'C:/user''s prompt.txt' -Raw -Encoding UTF8 | claude --resume"
+    ));
+    assert!(cmd.contains("--append-system-prompt-file 'C:/user''s system.txt'"));
+    assert!(cmd.contains("--mcp-config 'C:/user''s mcp.json'"));
 }
 
 #[test]
