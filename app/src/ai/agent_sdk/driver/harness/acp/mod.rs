@@ -543,6 +543,7 @@ impl HarnessRunner for AcpHarnessRunner {
         .await?;
 
         let turn_driver = TurnDriver {
+            harness: self.harness,
             connection,
             notifications,
             follow_ups: follow_up_rx,
@@ -630,6 +631,7 @@ impl HarnessRunner for AcpHarnessRunner {
 /// for tool calls announced in the current stream, that stream is finished and a new one is
 /// opened, as the MAA server does for its own tool round trips.
 struct TurnDriver {
+    harness: Harness,
     connection: Arc<AcpConnection>,
     notifications: async_channel::Receiver<InboundNotification>,
     /// Follow-up prompts injected into the conversation (e.g. by shared-session viewers).
@@ -927,7 +929,7 @@ impl TurnDriver {
             log::warn!("Ignoring ACP update for another local session");
             return Ok(());
         }
-        let events = mapper.map_update(params.update);
+        let events = mapper.map_harness_update(params.update, self.harness == Harness::Pi);
         self.apply_events(mapper, events).await
     }
 

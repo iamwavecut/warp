@@ -354,11 +354,26 @@ impl AcpTurnMapper {
         }))])
     }
 
+    pub(super) fn map_harness_update(
+        &mut self,
+        update: SessionUpdate,
+        is_pi: bool,
+    ) -> Vec<TurnEvent> {
+        if is_pi
+            && matches!(&update, SessionUpdate::AgentMessageChunk { meta, .. }
+            if meta.pointer("/piAcp/notify").is_some())
+        {
+            return Vec::new();
+        }
+        self.map_update(update)
+    }
+
     pub(super) fn map_update(&mut self, update: SessionUpdate) -> Vec<TurnEvent> {
         match update {
             SessionUpdate::AgentMessageChunk {
                 content,
                 message_id,
+                ..
             } => actions(self.chunk(StreamKind::Output, content.as_text(), message_id)),
             SessionUpdate::AgentThoughtChunk {
                 content,

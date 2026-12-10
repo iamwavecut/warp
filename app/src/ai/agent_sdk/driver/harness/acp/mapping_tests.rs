@@ -19,6 +19,39 @@ fn mapper() -> AcpTurnMapper {
     AcpTurnMapper::new("task-1".to_owned(), "req-1".to_owned(), HashMap::new())
 }
 
+#[test]
+fn pi_extension_notifications_do_not_become_model_text() {
+    let update_with_notification = || {
+        update(json!({
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "MCP connected"},
+            "_meta": {"piAcp": {"notify": {"level": "info"}}},
+        }))
+    };
+    let mut mapper = mapper();
+    assert!(
+        mapper
+            .map_harness_update(update_with_notification(), true)
+            .is_empty()
+    );
+    assert!(
+        !mapper
+            .map_harness_update(update_with_notification(), false)
+            .is_empty()
+    );
+    assert!(
+        !mapper
+            .map_harness_update(
+                update(json!({
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": {"type": "text", "text": "Model output"},
+                })),
+                true
+            )
+            .is_empty()
+    );
+}
+
 fn added_messages(action: &warp_multi_agent_api::ClientAction) -> &[warp_multi_agent_api::Message] {
     match &action.action {
         Some(Action::AddMessagesToTask(add)) => &add.messages,
