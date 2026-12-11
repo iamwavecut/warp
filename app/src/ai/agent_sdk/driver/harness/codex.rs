@@ -593,6 +593,13 @@ fn prepare_codex_config_toml(
         set_codex_openai_base_url(&mut doc, url);
     }
     set_codex_check_for_update_on_startup(&mut doc, false);
+    // Make room for project instructions without lowering an explicit larger budget.
+    let project_doc_max_bytes = doc
+        .get("project_doc_max_bytes")
+        .and_then(toml_edit::Item::as_integer)
+        .unwrap_or_default()
+        .max(256 * 1024);
+    doc["project_doc_max_bytes"] = toml_edit::value(project_doc_max_bytes);
     set_codex_model(&mut doc, third_party_harness_model_config);
     set_codex_model_reasoning_effort(&mut doc, third_party_harness_model_config);
 
