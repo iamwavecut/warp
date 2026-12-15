@@ -6787,6 +6787,12 @@ fn sync_llm_provider_editors_to_settings(
             }
         };
         config.api_type = provider.initial_config.api_type;
+        config.capabilities.reasoning_effort = live_providers
+            .get(live_index)
+            .unwrap_or(&provider.initial_config)
+            .capabilities
+            .reasoning_effort
+            .clone();
         config.prompt_caching = provider.initial_config.prompt_caching;
         let config = merge_provider_editor_config_with_live(
             config,

@@ -54,6 +54,9 @@ pub const CUSTOM_PROVIDER_MIN_CONTEXT_WINDOW_TOKENS: u32 = 256;
 #[serde(default)]
 #[schemars(description = "Capabilities declared for a custom LLM provider.")]
 pub struct CustomProviderCapabilities {
+    /// Optional reasoning effort for direct Responses requests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
     /// Whether the endpoint accepts chat requests using its selected protocol.
     #[serde(default = "default_custom_provider_capability_enabled")]
     #[schemars(description = "Whether chat completions are supported.")]
@@ -101,6 +104,7 @@ impl Default for CustomProviderCapabilities {
             transcription: false,
             transcription_model: None,
             context_window_tokens: None,
+            reasoning_effort: None,
         }
     }
 }
@@ -495,6 +499,7 @@ pub fn custom_provider_capabilities_from_ui_with_models(
         transcription_model: transcription_model
             .and_then(|model| (!model.trim().is_empty()).then(|| model.trim().to_string())),
         context_window_tokens: parse_custom_provider_context_window_tokens(context_window_tokens)?,
+        reasoning_effort: None,
     };
     if capabilities.embeddings && capabilities.embedding_model.is_none() {
         return Err(CustomProviderConfigError::MissingEmbeddingModel);

@@ -142,6 +142,7 @@ fn provider_editor_save_preserves_capabilities_when_provider_is_renamed() {
         transcription: false,
         transcription_model: None,
         context_window_tokens: Some(32_000),
+        reasoning_effort: None,
     };
 
     let config = custom_provider_config_from_ui_with_capabilities(

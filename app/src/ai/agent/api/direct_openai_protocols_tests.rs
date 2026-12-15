@@ -46,6 +46,21 @@ fn protocol_endpoint(api_type: CustomApiType) -> &'static str {
     }
 }
 
+#[test]
+fn direct_protocol_responses_effort_is_optional_and_trimmed() {
+    let mut route = protocol_route(CustomApiType::OpenAiResponses, "http://localhost/v1".into());
+    let request = protocol_request(vec![ChatMessage::user("Hello".into())]);
+    for effort in [None, Some("  ")] {
+        route.capabilities.reasoning_effort = effort.map(str::to_owned);
+        let body = protocols::request_body(&route, &request).unwrap();
+        assert!(body.get("reasoning").is_none());
+    }
+    route.capabilities.reasoning_effort = Some(" high ".into());
+    let body = protocols::request_body(&route, &request).unwrap();
+    assert_eq!(body["reasoning"], json!({"effort": "high"}));
+    assert_eq!(body["store"], false);
+}
+
 fn responses_message(text: &str) -> Value {
     json!({"type": "message", "id": "msg_1", "role": "assistant", "status": "completed",
         "content": [{"type": "output_text", "text": text, "annotations": []}]})

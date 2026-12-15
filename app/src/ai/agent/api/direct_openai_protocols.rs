@@ -216,6 +216,15 @@ fn responses_request(
         "stream": request.stream, "store": false,
         "include": ["reasoning.encrypted_content"],
     });
+    if let Some(effort) = route
+        .capabilities
+        .reasoning_effort
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        body["reasoning"] = json!({"effort": effort});
+    }
     if !request.tools.is_empty() {
         body["tools"] = Value::Array(
             request
