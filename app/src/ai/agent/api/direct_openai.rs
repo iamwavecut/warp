@@ -39,6 +39,9 @@ use ::ai::api_keys::ApiKeys;
 use super::ResponseStream;
 use crate::ai::block_context::BlockContext;
 
+#[cfg(feature = "local_fs")]
+pub(crate) mod codex;
+
 #[path = "direct_openai_protocols.rs"]
 mod protocols;
 
@@ -51,8 +54,16 @@ pub(super) struct CustomModelId {
     pub model: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProviderTransport {
+    Http,
+    #[cfg(feature = "local_fs")]
+    Codex,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CustomProviderRoute {
+    pub transport: ProviderTransport,
     pub provider_name: String,
     pub base_url: String,
     pub model: String,
@@ -107,6 +118,17 @@ pub(crate) struct EffectiveCustomProviderCapabilities {
 }
 
 impl CustomProviderRoute {
+    pub(crate) fn configuration_fingerprint(&self) -> String {
+        route_configuration_fingerprint(
+            &self.provider_name,
+            &self.base_url,
+            &self.model,
+            &self.capabilities,
+            self.api_type,
+            self.prompt_caching,
+        )
+    }
+
     pub(crate) fn effective_capabilities(&self) -> EffectiveCustomProviderCapabilities {
         effective_capabilities_for_config(&self.capabilities)
     }
@@ -427,6 +449,7 @@ fn route_for_provider_model(
     };
 
     Ok(CustomProviderRoute {
+        transport: ProviderTransport::Http,
         provider_name: provider.name.clone(),
         base_url: provider.base_url.clone(),
         model,
@@ -844,6 +867,11 @@ async fn complete_chat_messages(
         parallel_tool_calls: None,
     };
 
+    #[cfg(feature = "local_fs")]
+    if route.transport == ProviderTransport::Codex {
+        return codex::complete_text(&body).await;
+    }
+
     let response = send_chat_completion_request(route, &body).await?;
     let response = protocols::decode_http_response(route.api_type, response).await?;
     if response.choices.len() != 1 {
@@ -991,7 +1019,7 @@ pub(super) async fn generate(
         effective_capabilities.vision,
     )?;
     log::info!(
-        "Using OpenAI-compatible custom provider route: provider={}, model={}, advertised_tools={}, task_count={}, input_count={}, chat_message_count={}",
+        "Using local agent route: provider={}, model={}, advertised_tools={}, task_count={}, input_count={}, chat_message_count={}",
         route.provider_name,
         route.model,
         tools.len(),
@@ -1035,15 +1063,17 @@ pub(super) async fn generate(
             tools,
         };
 
-        let mut completion_events = stream_chat_completion_with_tool_policy(
-            route.clone(),
-            body,
-            task_id.clone(),
-            request_id.clone(),
-            prefix_actions,
-            advertised_supported_tools.clone(),
-            long_running_shell_controls_advertised,
-        );
+        let mut completion_events = match route.transport {
+            ProviderTransport::Http => stream_chat_completion_with_tool_policy(
+                route, body, task_id, request_id, prefix_actions,
+                advertised_supported_tools, long_running_shell_controls_advertised,
+            ),
+            #[cfg(feature = "local_fs")]
+            ProviderTransport::Codex => codex::stream_turn(
+                body, task_id, request_id, prefix_actions,
+                advertised_supported_tools, long_running_shell_controls_advertised,
+            ),
+        };
         while let Some(event) = completion_events.next().await {
             match event {
                 Ok(event) => yield Ok(event),
@@ -1074,14 +1104,7 @@ fn local_compaction_stream(
         model_id: params.model.as_str().to_string(),
         provider_name: route.provider_name.clone(),
         model: route.model.clone(),
-        configuration_fingerprint: route_configuration_fingerprint(
-            &route.provider_name,
-            &route.base_url,
-            &route.model,
-            &route.capabilities,
-            route.api_type,
-            route.prompt_caching,
-        ),
+        configuration_fingerprint: route.configuration_fingerprint(),
     };
     let initial_limits = LocalCompactionLimits::for_context_budget(route.context_char_budget());
 
@@ -1830,6 +1853,11 @@ async fn send_chat_completion_request(
     route: &CustomProviderRoute,
     body: &ChatCompletionRequest,
 ) -> Result<reqwest::Response, AIApiError> {
+    if route.transport != ProviderTransport::Http {
+        return Err(AIApiError::Other(anyhow::anyhow!(
+            "This model does not use HTTP."
+        )));
+    }
     protocols::send_request(route, body).await
 }
 
@@ -7519,6 +7547,7 @@ mod tests {
     #[test]
     fn configured_capabilities_are_retained_and_vision_is_enabled_by_the_local_adapter() {
         let route = CustomProviderRoute {
+            transport: ProviderTransport::Http,
             api_type: CustomApiType::OpenAiCompatible,
             prompt_caching: true,
             provider_name: "local".to_string(),
@@ -7566,6 +7595,7 @@ mod tests {
     #[test]
     fn configured_context_window_uses_conservative_character_budget() {
         let mut route = CustomProviderRoute {
+            transport: ProviderTransport::Http,
             api_type: CustomApiType::OpenAiCompatible,
             prompt_caching: true,
             provider_name: "local".to_string(),
@@ -7656,6 +7686,7 @@ mod tests {
 
     fn compaction_test_route(base_url: String) -> CustomProviderRoute {
         CustomProviderRoute {
+            transport: ProviderTransport::Http,
             api_type: CustomApiType::OpenAiCompatible,
             prompt_caching: true,
             provider_name: "local".to_string(),
@@ -7885,6 +7916,7 @@ mod tests {
             .create_async()
             .await;
         let route = CustomProviderRoute {
+            transport: ProviderTransport::Http,
             api_type: CustomApiType::OpenAiCompatible,
             prompt_caching: true,
             provider_name: "local".to_string(),
@@ -7923,6 +7955,7 @@ mod tests {
             .create_async()
             .await;
         let route = CustomProviderRoute {
+            transport: ProviderTransport::Http,
             api_type: CustomApiType::OpenAiCompatible,
             prompt_caching: true,
             provider_name: "local".to_string(),
@@ -7956,6 +7989,7 @@ mod tests {
             .create_async()
             .await;
         let route = CustomProviderRoute {
+            transport: ProviderTransport::Http,
             api_type: CustomApiType::OpenAiCompatible,
             prompt_caching: true,
             provider_name: "local".to_string(),
@@ -7991,6 +8025,7 @@ mod tests {
             .create_async()
             .await;
         let route = CustomProviderRoute {
+            transport: ProviderTransport::Http,
             api_type: CustomApiType::OpenAiCompatible,
             prompt_caching: true,
             provider_name: "local".to_string(),
@@ -8031,6 +8066,7 @@ mod tests {
 
     fn vision_test_route(base_url: String) -> CustomProviderRoute {
         CustomProviderRoute {
+            transport: ProviderTransport::Http,
             api_type: CustomApiType::OpenAiCompatible,
             prompt_caching: true,
             provider_name: "local-vision".to_string(),
@@ -9072,6 +9108,7 @@ mod tests {
             .create_async()
             .await;
         let route = CustomProviderRoute {
+            transport: ProviderTransport::Http,
             api_type: CustomApiType::OpenAiCompatible,
             prompt_caching: true,
             provider_name: "local".to_string(),
@@ -9126,6 +9163,7 @@ mod tests {
             .await;
 
         let route = CustomProviderRoute {
+            transport: ProviderTransport::Http,
             api_type: CustomApiType::OpenAiCompatible,
             prompt_caching: true,
             provider_name: "local".to_string(),
@@ -9213,6 +9251,7 @@ mod tests {
             .await;
 
         let route = CustomProviderRoute {
+            transport: ProviderTransport::Http,
             api_type: CustomApiType::OpenAiCompatible,
             prompt_caching: true,
             provider_name: "local".to_string(),
@@ -9269,6 +9308,7 @@ mod tests {
                 .create_async()
                 .await;
             let route = CustomProviderRoute {
+                transport: ProviderTransport::Http,
                 api_type: CustomApiType::OpenAiCompatible,
                 prompt_caching: true,
                 provider_name: "local".to_string(),
@@ -9370,6 +9410,7 @@ mod tests {
                 .create_async()
                 .await;
             let route = CustomProviderRoute {
+                transport: ProviderTransport::Http,
                 api_type: CustomApiType::OpenAiCompatible,
                 prompt_caching: true,
                 provider_name: "local".to_string(),
@@ -9411,6 +9452,7 @@ mod tests {
             .create_async()
             .await;
         let route = CustomProviderRoute {
+            transport: ProviderTransport::Http,
             api_type: CustomApiType::OpenAiCompatible,
             prompt_caching: true,
             provider_name: "local".to_string(),
@@ -9672,6 +9714,7 @@ mod tests {
             .create_async()
             .await;
         let route = CustomProviderRoute {
+            transport: ProviderTransport::Http,
             api_type: CustomApiType::OpenAiCompatible,
             prompt_caching: true,
             provider_name: "local".to_string(),
@@ -9769,6 +9812,7 @@ mod tests {
                 .create_async()
                 .await;
             let route = CustomProviderRoute {
+                transport: ProviderTransport::Http,
                 api_type: CustomApiType::OpenAiCompatible,
                 prompt_caching: true,
                 provider_name: "local".to_string(),
@@ -9820,6 +9864,7 @@ mod tests {
                 .create_async()
                 .await;
             let route = CustomProviderRoute {
+                transport: ProviderTransport::Http,
                 api_type: CustomApiType::OpenAiCompatible,
                 prompt_caching: true,
                 provider_name: "local".to_string(),
@@ -9852,6 +9897,7 @@ mod tests {
             .create_async()
             .await;
         let route = CustomProviderRoute {
+            transport: ProviderTransport::Http,
             api_type: CustomApiType::OpenAiCompatible,
             prompt_caching: true,
             provider_name: "local".to_string(),
@@ -9902,6 +9948,7 @@ mod tests {
                 .create_async()
                 .await;
             let route = CustomProviderRoute {
+                transport: ProviderTransport::Http,
                 api_type: CustomApiType::OpenAiCompatible,
                 prompt_caching: true,
                 provider_name: "local".to_string(),
@@ -9945,6 +9992,7 @@ mod tests {
             context: std::sync::Arc::from(vec![AIAgentContext::SelectedText("x".repeat(2_000))]),
         }];
         let route = CustomProviderRoute {
+            transport: ProviderTransport::Http,
             api_type: CustomApiType::OpenAiCompatible,
             prompt_caching: true,
             provider_name: "local".to_string(),
@@ -10015,6 +10063,7 @@ mod tests {
             )]),
         }];
         let route = CustomProviderRoute {
+            transport: ProviderTransport::Http,
             api_type: CustomApiType::OpenAiCompatible,
             prompt_caching: true,
             provider_name: "legacy".to_string(),
@@ -10090,6 +10139,7 @@ mod tests {
             .await;
 
         let route = CustomProviderRoute {
+            transport: ProviderTransport::Http,
             api_type: CustomApiType::OpenAiCompatible,
             prompt_caching: true,
             provider_name: "local".to_string(),
@@ -10161,6 +10211,7 @@ mod tests {
                 .create_async()
                 .await;
             let route = CustomProviderRoute {
+                transport: ProviderTransport::Http,
                 api_type: CustomApiType::OpenAiCompatible,
                 prompt_caching: true,
                 provider_name: "local".to_string(),
@@ -10195,6 +10246,7 @@ mod tests {
     #[test]
     fn local_model_used_message_names_the_direct_provider_without_hosted_identity() {
         let route = CustomProviderRoute {
+            transport: ProviderTransport::Http,
             api_type: CustomApiType::OpenAiCompatible,
             prompt_caching: true,
             provider_name: "local-lab".to_string(),
@@ -10842,6 +10894,7 @@ mod tests {
             .create_async()
             .await;
         let route = CustomProviderRoute {
+            transport: ProviderTransport::Http,
             api_type: CustomApiType::OpenAiCompatible,
             prompt_caching: true,
             provider_name: "local".to_string(),
@@ -11086,6 +11139,7 @@ mod tests {
             ..super::super::RequestParams::new_for_test()
         };
         let route = CustomProviderRoute {
+            transport: ProviderTransport::Http,
             api_type: CustomApiType::OpenAiCompatible,
             prompt_caching: true,
             provider_name: "local".to_string(),
@@ -12208,6 +12262,7 @@ data: [DONE]
             .await;
 
         let route = CustomProviderRoute {
+            transport: ProviderTransport::Http,
             api_type: CustomApiType::OpenAiCompatible,
             prompt_caching: true,
             provider_name: "local".to_string(),
@@ -12294,6 +12349,7 @@ data: [DONE]
             .await;
 
         let route = CustomProviderRoute {
+            transport: ProviderTransport::Http,
             api_type: CustomApiType::OpenAiCompatible,
             prompt_caching: true,
             provider_name: "local".to_string(),

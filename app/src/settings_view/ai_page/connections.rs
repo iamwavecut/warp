@@ -1,10 +1,8 @@
-mod codex;
 mod import;
 
 use super::*;
-use crate::tab_configs::session_config::{SessionType, build_tab_config};
-use crate::workspace::WorkspaceAction;
-use warpui::platform::{Cursor, FilePickerConfiguration};
+use crate::ai::agent::api::direct_openai::codex;
+use warpui::platform::Cursor;
 use warpui::ui_components::button::ButtonVariant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -12,7 +10,7 @@ pub enum Action {
     Connect,
     CancelLogin,
     Verify,
-    Launch(usize),
+    Disconnect,
     Scan,
     Toggle(usize, usize),
     ToggleGroup(usize),
@@ -28,7 +26,6 @@ enum Codex {
         _cancel: async_channel::Sender<()>,
         code: Option<String>,
     },
-    Ready(codex::Catalog),
     Failed(&'static str),
 }
 
@@ -49,6 +46,19 @@ pub(super) struct State {
     scan_generation: u64,
     import_error: Option<&'static str>,
     buttons: RefCell<HashMap<Action, MouseStateHandle>>,
+}
+
+fn save_codex_models(models: Vec<String>, ctx: &mut ViewContext<AISettingsPageView>) -> Codex {
+    if AISettings::handle(ctx)
+        .update(ctx, |settings, ctx| {
+            settings.codex_models.set_value(models, ctx)
+        })
+        .is_err()
+    {
+        return Codex::Failed("Cannot save Codex models. Check local settings and retry.");
+    }
+    refresh_custom_provider_models(ctx);
+    Codex::Idle
 }
 
 impl AISettingsPageView {
@@ -82,7 +92,7 @@ impl AISettingsPageView {
                 ctx.spawn(codex::connect(codes, canceled), move |me, result, ctx| {
                     if me.connections.login_generation == generation {
                         me.connections.codex = match result {
-                            Ok(catalog) => Codex::Ready(catalog),
+                            Ok(models) => save_codex_models(models, ctx),
                             Err(message) => Codex::Failed(message),
                         };
                         ctx.notify();
@@ -95,30 +105,9 @@ impl AISettingsPageView {
                     ctx.open_url(codex::DEVICE_URL);
                 }
             }
-            Action::Launch(index) => {
-                let Codex::Ready(catalog) = &state.codex else {
-                    return;
-                };
-                let Some(command) = catalog.command(index) else {
-                    return;
-                };
-                ctx.open_file_picker(
-                    move |result, ctx| {
-                        let Some(path) = result.ok().and_then(|paths| paths.into_iter().next())
-                        else {
-                            return;
-                        };
-                        let mut tab = build_tab_config(
-                            &SessionType::CliAgent(CLIAgent::Codex),
-                            std::path::Path::new(&path),
-                            false,
-                            false,
-                        );
-                        tab.panes[0].commands = Some(vec![command]);
-                        ctx.dispatch_typed_action_deferred(WorkspaceAction::SelectTabConfig(tab));
-                    },
-                    FilePickerConfiguration::new().folders_only(),
-                );
+            Action::Disconnect => {
+                state.cancel_login();
+                state.codex = save_codex_models(Vec::new(), ctx);
             }
             Action::Scan => {
                 state.scan_generation += 1;
@@ -256,6 +245,7 @@ impl State {
         let description = |text: String| render_ai_setting_description(text, true, app);
         let mut content = Flex::column().with_spacing(12.);
         let mut actions = Wrap::row().with_spacing(8.).with_run_spacing(8.);
+        let count = AISettings::as_ref(app).codex_models.len();
         let waiting = matches!(self.codex, Codex::Waiting { .. });
         if waiting {
             if let Codex::Waiting {
@@ -272,12 +262,15 @@ impl State {
             }
             actions.add_child(button("Cancel sign-in", Action::CancelLogin, false));
         } else {
-            let label = if matches!(self.codex, Codex::Ready(_)) {
+            let label = if count > 0 {
                 "Refresh Codex models"
             } else {
                 "Sign in with Codex"
             };
             actions.add_child(button(label, Action::Connect, false));
+            if count > 0 {
+                actions.add_child(button("Remove Codex models", Action::Disconnect, false));
+            }
         }
         if !matches!(self.wizard, Wizard::Scanning) {
             let label = if matches!(self.wizard, Wizard::Review(_)) {
@@ -290,15 +283,10 @@ impl State {
         content.add_child(actions.finish());
         match &self.codex {
             Codex::Failed(error) => content.add_child(description((*error).to_owned())),
-            Codex::Ready(catalog) => {
-                content.add_child(description("Select a Codex model, then choose a folder for a new terminal tab.".to_owned()));
-                let mut models = Wrap::row().with_spacing(8.).with_run_spacing(8.);
-                for (i,id) in catalog.models.iter().enumerate() {
-                    models.add_child(button(id,Action::Launch(i),false));
-                }
-                content.add_child(models.finish());
-            }
-            Codex::Idle => content.add_child(description("Codex CLI manages ChatGPT sign-in and runs in its own tab. Import reads local Pi, Oh My Pi and OpenCode settings.".to_owned())),
+            Codex::Idle if count > 0 => content.add_child(description(format!(
+                "The agent model selector includes {count} Codex models. Removing them keeps the Codex CLI signed in."
+            ))),
+            Codex::Idle => content.add_child(description("Sign in with ChatGPT to add Codex models to the agent model selector. Import reads local Pi, Oh My Pi and OpenCode settings.".to_owned())),
             Codex::Waiting { .. } => {}
         }
         match &self.wizard {

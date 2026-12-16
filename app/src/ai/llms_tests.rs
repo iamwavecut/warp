@@ -388,3 +388,66 @@ fn custom_provider_legacy_alias_uses_provider_name_without_changing_ids() {
         );
     });
 }
+
+#[test]
+fn codex_sign_in_refreshes_the_native_agent_picker_and_preserves_byok() {
+    App::test((), |mut app| async move {
+        initialize_settings_for_tests(&mut app);
+        app.add_singleton_model(UserWorkspaces::default_mock);
+        app.add_singleton_model(|_| TemplatableMCPServerManager::default());
+        app.add_singleton_model(|ctx| {
+            AIExecutionProfilesModel::new(&LaunchMode::new_for_unit_test(), ctx)
+        });
+        let prefs = app.add_singleton_model(LLMPreferences::new);
+        AISettings::handle(&app).update(&mut app, |settings, ctx| {
+            assert!(!settings.has_configured_local_model());
+            settings
+                .codex_models
+                .set_value(vec!["alpha".into(), "alpha".into(), "beta".into()], ctx)
+                .unwrap();
+            assert!(settings.has_configured_local_model());
+        });
+        prefs.update(&mut app, |p, ctx| {
+            p.refresh_available_models(ctx);
+            let labels = p
+                .get_base_llm_choices_for_agent_mode()
+                .map(LLMInfo::menu_display_name)
+                .collect::<Vec<_>>();
+            assert_eq!(labels, ["Codex / alpha", "Codex / beta"]);
+            assert_eq!(p.get_default_base_model(ctx).id.as_str(), "codex/alpha");
+        });
+        AISettings::handle(&app).update(&mut app, |settings, ctx| {
+            settings
+                .custom_providers
+                .set_value(
+                    vec![CustomProviderConfig {
+                        name: "Codex".into(),
+                        base_url: "http://localhost:9000/v1".into(),
+                        models: vec!["local".into()],
+                        ..Default::default()
+                    }],
+                    ctx,
+                )
+                .unwrap();
+        });
+        let startup = prefs.read(&app, |_, ctx| models_by_feature_from_custom_providers(ctx));
+        assert!(
+            startup
+                .agent_mode
+                .info_for_id(&"codex/beta".into())
+                .is_some()
+        );
+        assert_eq!(startup.agent_mode.default_id.as_str(), "custom/Codex/local");
+        AISettings::handle(&app).update(&mut app, |settings, ctx| {
+            settings.codex_models.set_value(vec![], ctx).unwrap();
+        });
+        prefs.update(&mut app, |p, ctx| {
+            p.refresh_available_models(ctx);
+            let ids = p
+                .get_base_llm_choices_for_agent_mode()
+                .map(|m| m.id.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(ids, ["custom/Codex/local"]);
+        });
+    });
+}

@@ -17,6 +17,7 @@ use crate::settings::{CustomApiType, CustomProviderCapabilities, CustomProviderC
 
 fn route(base_url: String, model: &str) -> CustomProviderRoute {
     CustomProviderRoute {
+        transport: crate::ai::agent::api::direct_openai::ProviderTransport::Http,
         api_type: Default::default(),
         prompt_caching: true,
         provider_name: "local-embeddings".to_string(),

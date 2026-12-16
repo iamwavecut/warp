@@ -290,6 +290,14 @@ impl CustomApiType {
     }
 }
 
+pub fn valid_codex_model(id: &str) -> bool {
+    id.len() <= 128
+        && id.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+
 pub fn parse_custom_provider_models(input: &str) -> Vec<String> {
     input
         .split([',', '\n'])
@@ -1937,6 +1945,16 @@ define_settings_group!(AISettings, settings: [
         description: "Whether the Warp Agent adds an attribution co-author line to commit messages and pull requests it creates.",
     }
 
+    // A user-initiated Codex connection persists only the visible model IDs.
+    codex_models: CodexModels {
+        type: Vec<String>,
+        default: vec![],
+        supported_platforms: SupportedPlatforms::DESKTOP,
+        sync_to_cloud: SyncToCloud::Never,
+        surface: settings::SettingSurfaces::GUI,
+        private: true,
+    }
+
     // Custom LLM provider configurations for BYOK in this local-first build.
     // Each entry defines a provider with a name, base URL, and model list.
     // API keys for custom providers are stored separately in ApiKeyManager.
@@ -1990,9 +2008,11 @@ impl AISettings {
         *self.is_any_ai_enabled && !self.is_ai_disabled_due_to_remote_session_org_policy(app)
     }
 
-    /// Whether the user configured a chat model for the direct provider path. The built-in
-    /// fallback catalog is not evidence of a configured provider; keys remain optional.
+    /// The fallback catalog alone must not enable local agent commands.
     pub fn has_configured_local_model(&self) -> bool {
+        if self.codex_models.iter().any(|id| valid_codex_model(id)) {
+            return true;
+        }
         self.custom_providers.iter().any(|provider| {
             !provider.name.trim().is_empty()
                 && !provider.base_url.trim().is_empty()

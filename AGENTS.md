@@ -240,25 +240,27 @@ Never store real API keys in the repo, chat, logs, tests, or docs.
 
 File: `app/src/ai/llms.rs`
 
-The model list should come from `AISettings.custom_providers`, not from the Warp
-server. Custom providers should be available without fetching hosted model
-metadata.
+Build the model list from `AISettings.custom_providers` and the local
+`AISettings.codex_models` catalog. Never query the Warp server for model metadata.
 
-Local agent command availability requires at least one configured custom-provider
-chat model. Do not count the fallback model catalog as configured models or
-require an API key or a localhost endpoint. Recompute availability when custom
-providers change, and use the same condition for terminal hints and their actions.
+Local agent command availability requires a configured custom-provider chat
+model or a connected Codex model. Ignore fallback models. Neither an API key
+nor a localhost endpoint is required. Recompute availability when either
+catalog changes, and use the same condition for terminal hints and their actions.
 
 ## Agent Harnesses
 
-Codex device sign-in is an explicit third-party CLI action. Use the installed
-Codex app-server over stdio for authentication and model discovery. Keep the
-login with Codex and start the selected model in a local terminal. Import
-other harnesses only after review. Never copy credentials, execute config
+**Sign in with Codex** adds `codex/<model>` to the built-in Warp agent selector.
+Use the installed Codex app-server over stdio for authentication, discovery
+and inference. Keep credentials with Codex. Warp owns the conversation,
+tool permissions and execution. Do not start a terminal tab or CLI session
+when connecting or selecting a model. Keep the explicit CLI harness separate.
+Import other harnesses only after review. Never copy credentials, execute config
 values, or bind an imported endpoint to an existing secure key.
 
 Relevant files:
 
+- `app/src/ai/agent/api/direct_openai/codex.rs`
 - `app/src/ai/agent_sdk/driver/harness/codex.rs`
 
 Local third-party CLI harnesses should run through the local terminal harness

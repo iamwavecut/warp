@@ -80,6 +80,7 @@ pub(super) fn subscribe_to_shared_dependencies<T>(
             event,
             AISettingsChangedEvent::IsAnyAIEnabled { .. }
                 | AISettingsChangedEvent::CustomProviders { .. }
+                | AISettingsChangedEvent::CodexModels { .. }
         ) {
             recompute_active_commands(me, ctx);
         }

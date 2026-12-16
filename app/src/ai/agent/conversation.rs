@@ -2923,11 +2923,20 @@ impl AIConversation {
         let metadata =
             crate::ai::local_compaction::LocalCompactionMetadata::parse(&archive.server_data)
                 .map_err(|error| UpdateConversationError::LocalCompaction(error.to_string()))?;
-        let current_route_fingerprint = crate::ai::local_compaction::configured_route_fingerprint(
+        let settings = AISettings::as_ref(ctx);
+        let fingerprint = crate::ai::local_compaction::configured_route_fingerprint(
             &metadata.route.model_id,
-            &AISettings::as_ref(ctx).custom_providers,
-        )
-        .ok_or_else(|| {
+            &settings.custom_providers,
+        );
+        #[cfg(feature = "local_fs")]
+        let fingerprint = fingerprint.or_else(|| {
+            crate::ai::agent::api::direct_openai::codex::route(
+                &metadata.route.model_id,
+                &settings.codex_models,
+            )
+            .map(|route| route.configuration_fingerprint())
+        });
+        let current_route_fingerprint = fingerprint.ok_or_else(|| {
             UpdateConversationError::LocalCompaction(
                 crate::ai::local_compaction::LocalCompactionError::ProviderChanged.to_string(),
             )

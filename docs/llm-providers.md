@@ -9,15 +9,19 @@ Open **Settings → AI → LLM providers** to configure each connection separate
 
 API keys remain in secure storage. Alternatively, configure an API-key environment variable; a leading `$` is accepted. Keyless local endpoints are supported. Use **Check models** to retrieve the model pool with the selected protocol's authentication.
 
-## Codex CLI
+## Codex in the Warp agent
 
-1. Install the [Codex CLI](https://developers.openai.com/codex/cli/). Open **LLM providers** or choose **Codex models…** in the new session menu.
+1. Install the [Codex CLI](https://developers.openai.com/codex/cli/). Open **Settings → AI → LLM providers**.
 2. Select **Sign in with Codex**. Warp checks for an existing ChatGPT login through the [Codex app-server](https://developers.openai.com/codex/app-server/).
-3. If prompted, select **Open OpenAI device page** and enter the code there. Keep the code private. You can cancel while sign-in is pending.
-4. Select a model and choose a directory. Warp opens a new interactive Codex terminal there.
+3. If prompted, select **Open OpenAI device page** and enter the code there. Keep the code private.
+4. Open the model selector in the built-in Warp agent. Choose **Codex / model** and continue in the same conversation.
 
-The installed CLI stores and refreshes the login. Warp keeps the returned model list in memory. Use **Refresh Codex models** after account changes.
-If the CLI uses another login method, switch to ChatGPT in the CLI first. The Codex subscription applies to CLI sessions. The built-in Warp agent uses the direct connections below.
+Codex stores and refreshes the login. Warp stores the model IDs locally. **Refresh Codex models** updates the list after account changes.
+**Remove Codex models** clears the Warp catalog and leaves the CLI signed in.
+If the CLI uses another login method, switch to ChatGPT in the CLI first.
+
+The agent uses a temporary app-server thread for each request. Warp sends the current text history and tools to Codex.
+Warp processes tool requests through its usual validation and permission checks. Image input is unavailable on this route.
 
 ## Import local models
 

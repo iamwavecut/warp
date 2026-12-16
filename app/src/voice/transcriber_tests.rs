@@ -11,6 +11,7 @@ use crate::settings::CustomProviderCapabilities;
 
 fn route(base_url: String, api_key: Option<String>) -> CustomProviderRoute {
     CustomProviderRoute {
+        transport: crate::ai::agent::api::direct_openai::ProviderTransport::Http,
         api_type: Default::default(),
         prompt_caching: true,
         provider_name: "local".to_string(),

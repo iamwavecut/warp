@@ -109,6 +109,7 @@ pub struct LLMSpec {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LLMProvider {
     OpenAI,
+    Codex,
     Anthropic,
     Google,
     Xai,
@@ -122,7 +123,7 @@ impl LLMProvider {
     /// Maps an LLMProvider to its corresponding icon.
     pub fn icon(&self) -> Option<Icon> {
         match self {
-            LLMProvider::OpenAI => Some(Icon::OpenAILogo),
+            LLMProvider::OpenAI | LLMProvider::Codex => Some(Icon::OpenAILogo),
             LLMProvider::Anthropic => Some(Icon::ClaudeLogo),
             LLMProvider::Google => Some(Icon::GeminiLogo),
             LLMProvider::Xai => None,
@@ -856,7 +857,7 @@ impl LLMPreferences {
         self.models_by_feature
             .agent_mode
             .usable_info_for_id(id, app)
-            .filter(|info| matches!(info.provider, LLMProvider::Custom(_)))
+            .filter(|info| matches!(info.provider, LLMProvider::Custom(_) | LLMProvider::Codex))
     }
 
     /// Disable-aware fallback for local-first model selection.
@@ -873,7 +874,8 @@ impl LLMPreferences {
                     .choices
                     .iter()
                     .find(|info| {
-                        matches!(info.provider, LLMProvider::Custom(_)) && is_usable_llm(info, app)
+                        matches!(info.provider, LLMProvider::Custom(_) | LLMProvider::Codex)
+                            && is_usable_llm(info, app)
                     })
             })
             .unwrap_or_else(|| available.default_llm_info())
@@ -1082,24 +1084,13 @@ impl LLMPreferences {
         }
     }
 
-    /// Build the model list from custom provider configs stored in AISettings
-    /// instead of fetching hosted model metadata from Warp servers.
-    fn refresh_custom_provider_models(&self, ctx: &mut ModelContext<Self>) {
-        let models_by_feature = models_by_feature_from_custom_providers(ctx);
-
-        // Use ctx.spawn with an immediately-resolving future so we get
-        // &mut Self access in the callback.
-        let update = models_by_feature;
-        ctx.spawn(
-            async move { Ok::<_, anyhow::Error>(update) },
-            |me, result, ctx| {
-                if let Ok(update) = result
-                    && update != me.models_by_feature
-                {
-                    me.on_server_update(update, ctx);
-                }
-            },
-        );
+    // Apply the current local snapshot immediately. A queued snapshot could restore
+    // models after the user disconnected or refreshed a different account.
+    fn refresh_custom_provider_models(&mut self, ctx: &mut ModelContext<Self>) {
+        let update = models_by_feature_from_custom_providers(ctx);
+        if update != self.models_by_feature {
+            self.on_server_update(update, ctx);
+        }
     }
 
     fn on_server_update(&mut self, update: ModelsByFeature, ctx: &mut ModelContext<Self>) {
@@ -1337,6 +1328,37 @@ fn models_by_feature_from_custom_providers(app: &AppContext) -> ModelsByFeature 
                 }),
             });
         }
+    }
+
+    let mut seen = HashSet::new();
+    for model in AISettings::as_ref(app).codex_models.iter() {
+        if !crate::settings::valid_codex_model(model) || !seen.insert(model) {
+            continue;
+        }
+        all_llms.push(LLMInfo {
+            display_name: format!("Codex / {model}"),
+            base_model_name: model.clone(),
+            id: format!("codex/{model}").into(),
+            reasoning_level: None,
+            usage_metadata: LLMUsageMetadata {
+                request_multiplier: 1,
+                credit_multiplier: None,
+            },
+            description: None,
+            disable_reason: None,
+            vision_supported: false,
+            spec: None,
+            provider: LLMProvider::Codex,
+            host_configs: HashMap::new(),
+            context_window: Default::default(),
+            capabilities: Some(LLMCapabilities {
+                chat: true,
+                tools: true,
+                vision: false,
+                embeddings: false,
+                transcription: false,
+            }),
+        });
     }
 
     let Some(default_id) = all_llms.first().map(|llm| llm.id.clone()) else {

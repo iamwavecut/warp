@@ -285,7 +285,9 @@ fn get_base_model_choices(
 ) -> impl Iterator<Item = &LLMInfo> {
     llm_prefs
         .get_base_llm_choices_for_agent_mode()
-        .filter(move |llm| is_local || !matches!(&llm.provider, LLMProvider::Custom(_)))
+        .filter(move |llm| {
+            is_local || !matches!(&llm.provider, LLMProvider::Custom(_) | LLMProvider::Codex)
+        })
 }
 /// Populates the model picker based on the active harness.
 ///

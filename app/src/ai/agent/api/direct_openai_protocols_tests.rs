@@ -3,6 +3,7 @@ use mockito::Matcher;
 
 fn protocol_route(api_type: CustomApiType, base_url: String) -> CustomProviderRoute {
     CustomProviderRoute {
+        transport: crate::ai::agent::api::direct_openai::ProviderTransport::Http,
         provider_name: "local".to_string(),
         base_url,
         model: "model".to_string(),

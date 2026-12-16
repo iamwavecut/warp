@@ -5904,18 +5904,6 @@ impl Workspace {
             }
         }
 
-        #[cfg(feature = "local_fs")]
-        if is_any_ai_enabled {
-            menu_items.push(
-                MenuItemFields::new("Codex models…")
-                    .with_icon(icons::Icon::OpenAILogo)
-                    .with_on_select_action(WorkspaceAction::ShowSettingsPage(
-                        SettingsSection::LLMProviders,
-                    ))
-                    .into_item(),
-            );
-        }
-
         // 3. Local Docker Sandbox
         if FeatureFlag::LocalDockerSandbox.is_enabled() {
             let mut docker_item = MenuItemFields::new("Local Docker Sandbox")

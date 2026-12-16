@@ -8,6 +8,7 @@ use crate::workflows::workflow::Workflow;
 
 fn local_provider_route(base_url: String) -> CustomProviderRoute {
     CustomProviderRoute {
+        transport: crate::ai::agent::api::direct_openai::ProviderTransport::Http,
         api_type: Default::default(),
         prompt_caching: true,
         provider_name: "local".to_string(),

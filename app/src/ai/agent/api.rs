@@ -263,6 +263,22 @@ impl RequestParams {
         let (custom_provider_route, custom_provider_route_error) = if let Some(error) = router_error
         {
             (None, Some(error))
+        } else if resolved_model_id.as_str().starts_with("codex/") {
+            #[cfg(feature = "local_fs")]
+            let route =
+                direct_openai::codex::route(resolved_model_id.as_str(), &ai_settings.codex_models);
+            #[cfg(not(feature = "local_fs"))]
+            let route = None;
+            match route {
+                Some(route) => (Some(route), None),
+                None => (
+                    None,
+                    Some(
+                        "Codex model unavailable. Refresh Codex models in LLM providers."
+                            .to_owned(),
+                    ),
+                ),
+            }
         } else {
             match direct_openai::resolve_custom_provider_route_with_readiness(
                 resolved_model_id.as_str(),
