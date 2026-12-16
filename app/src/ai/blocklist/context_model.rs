@@ -165,6 +165,7 @@ impl BlocklistAIContextModel {
                     // If AgentViewBlockContext is enabled and we're in agent view, track user-executed
                     // blocks for auto-attachment as context.
                     if FeatureFlag::AgentViewBlockContext.is_enabled()
+                        && !warp_core::execution_mode::AppExecutionMode::as_ref(ctx).is_autonomous()
                         && me
                             .conversation_selection
                             .as_ref(ctx)

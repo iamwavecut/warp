@@ -4934,20 +4934,21 @@ impl TerminalView {
                     .as_ref(ctx)
                     .has_unfinished_actions_for_conversation(conversation_id)
                     || self.has_active_long_running_command_for_conversation(conversation_id);
-                let Some(stream_id) = stream_id else {
-                    return;
-                };
-                let completed_prompt = QueuedQueryModel::handle(ctx).update(ctx, |model, ctx| {
-                    model.complete_prompt_after_response(
-                        conversation_id,
-                        stream_id,
-                        tools_running,
-                        ctx,
-                    )
-                });
-                if let Err(error) = completed_prompt {
-                    log::error!("failed to complete queued prompt dispatch: {error:#}");
-                    return;
+                // A matched terminal command already released its own dispatch marker.
+                if let Some(stream_id) = stream_id {
+                    let completed_prompt =
+                        QueuedQueryModel::handle(ctx).update(ctx, |model, ctx| {
+                            model.complete_prompt_after_response(
+                                conversation_id,
+                                stream_id,
+                                tools_running,
+                                ctx,
+                            )
+                        });
+                    if let Err(error) = completed_prompt {
+                        log::error!("failed to complete queued prompt dispatch: {error:#}");
+                        return;
+                    }
                 }
                 // A completed provider response acknowledges steering even while its tools
                 // run. Ordinary queued prompts still wait for the full turn to finish.

@@ -3,6 +3,20 @@ use serde_json::json;
 use super::*;
 
 #[test]
+fn claude_effort_uses_only_advertised_thought_levels() {
+    let session: NewSessionResponse = serde_json::from_value(json!({
+        "sessionId":"local", "configOptions":[
+            {"id":"model","category":"model","type":"select","options":[{"value":"high"}]},
+            {"id":"effort","category":"thought_level","type":"select",
+            "options":[{"group":"levels","options":[{"value":"medium"}]}]}
+        ]
+    }))
+    .unwrap();
+    assert_eq!(session.effort_option("medium"), Some("effort"));
+    assert_eq!(session.effort_option("high"), None);
+}
+
+#[test]
 fn claude_session_open_requests_use_unsnapshotted_prompt_only_if_supported() {
     for (caps, expected) in [
         (json!({}), None),

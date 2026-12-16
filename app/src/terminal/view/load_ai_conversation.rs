@@ -598,18 +598,15 @@ impl TerminalView {
         // This ensures command_block_indices_for_exchanges finds them and AI blocks
         // get command_block_index = Some(...), so process_restored_outputs doesn't
         // need to create blocks itself.
-        let first_restored_command = self.model.lock().block_list().active_block_index();
+        let first_restored_command =
+            BlockIndex::from(self.model.lock().block_list().blocks().len());
         let serialized_items = restored.ai_conversation.to_serialized_blocklist_items();
         if !serialized_items.is_empty() {
             let mut model = self.model.lock();
             let block_list = model.block_list_mut();
-            for item in &serialized_items {
-                match item {
-                    crate::ai::blocklist::SerializedBlockListItem::Command { block } => {
-                        block_list.insert_restored_block(block);
-                    }
-                }
-            }
+            block_list.insert_restored_blocks(serialized_items.iter().map(|item| match item {
+                crate::ai::blocklist::SerializedBlockListItem::Command { block } => block.as_ref(),
+            }));
         }
 
         // Calculate height for AI blocks

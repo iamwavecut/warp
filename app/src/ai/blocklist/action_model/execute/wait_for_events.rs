@@ -14,7 +14,7 @@ use warpui::{Entity, EntityId, ModelContext, SingletonEntity};
 use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput};
 use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
 use crate::ai::agent::{AIAgentActionResultType, AIAgentActionType, WaitForEventsResult};
-use crate::ai::blocklist::BlocklistAIHistoryModel;
+use crate::ai::blocklist::{BlocklistAIHistoryModel, QueuedQueryEvent, QueuedQueryModel};
 use crate::ai::local_agent_registry::{LocalAgentRegistry, LocalAgentRegistryEvent};
 
 pub(crate) const DEFAULT_IDLE_TIMEOUT_SECONDS: i32 = 30 * 60;
@@ -48,6 +48,21 @@ pub struct WaitForEventsExecutor {
 impl WaitForEventsExecutor {
     pub fn new(terminal_view_id: EntityId, ctx: &mut ModelContext<Self>) -> Self {
         let registry = LocalAgentRegistry::handle(ctx);
+        ctx.subscribe_to_model(
+            &QueuedQueryModel::handle(ctx),
+            |executor, queue, event, ctx| {
+                if let QueuedQueryEvent::Appended {
+                    conversation_id, ..
+                } = event
+                {
+                    if executor.pending.contains_key(conversation_id)
+                        && queue.as_ref(ctx).waiting_prompt(*conversation_id).is_some()
+                    {
+                        executor.complete_wait(*conversation_id, "queued local prompt");
+                    }
+                }
+            },
+        );
         ctx.subscribe_to_model(&registry, |executor, _, event, ctx| {
             executor.handle_registry_event(event, ctx);
         });
@@ -135,6 +150,12 @@ impl WaitForEventsExecutor {
             );
         });
 
+        if QueuedQueryModel::as_ref(ctx)
+            .waiting_prompt(conversation_id)
+            .is_some()
+        {
+            self.complete_wait(conversation_id, "queued local prompt");
+        }
         ActionExecution::new_async(async move { receiver.recv().await }, move |result, _ctx| {
             AIAgentActionResultType::WaitForEvents(result.unwrap_or(WaitForEventsResult::Completed))
         })

@@ -1963,10 +1963,16 @@ impl BlocklistAIController {
         }) {
             return Ok(false);
         }
-        let Some(row) = QueuedQueryModel::as_ref(ctx)
-            .steering_head(request.conversation_id)
-            .cloned()
-        else {
+        let queue = QueuedQueryModel::as_ref(ctx);
+        let wait_completed = request.all_inputs().any(|input| matches!(input,
+            AIAgentInput::ActionResult { result, .. } if matches!(result.result,
+                AIAgentActionResultType::WaitForEvents(crate::ai::agent::WaitForEventsResult::Completed))));
+        let Some(row) = (if wait_completed {
+            queue.waiting_prompt(request.conversation_id)
+        } else {
+            queue.steering_head(request.conversation_id)
+        })
+        .cloned() else {
             return Ok(false);
         };
         let task_id = BlocklistAIHistoryModel::as_ref(ctx)
@@ -2127,8 +2133,9 @@ impl BlocklistAIController {
             return Err(anyhow::anyhow!(AI_INPUT_NOT_SENT_ERROR_STR));
         }
 
-        let is_queued_prompt =
-            is_queued_prompt || self.attach_local_steering(&mut request_input, ctx)?;
+        let attached_prompt =
+            !is_queued_prompt && self.attach_local_steering(&mut request_input, ctx)?;
+        let is_queued_prompt = is_queued_prompt || attached_prompt;
         let conversation_data = api::ConversationData {
             id: conversation_id,
             tasks: active_tasks,
@@ -2159,7 +2166,9 @@ impl BlocklistAIController {
             ResponseStream::new(request_params.clone(), can_attempt_resume_on_error, ctx)
         });
         let response_stream_id = response_stream.as_ref(ctx).id().clone();
-        if super::QueuedQueryModel::as_ref(ctx).steering_in_flight(conversation_id) {
+        if attached_prompt
+            || super::QueuedQueryModel::as_ref(ctx).steering_in_flight(conversation_id)
+        {
             super::QueuedQueryModel::handle(ctx).update(ctx, |model, _| {
                 model.set_prompt_dispatch_marker(conversation_id, response_stream_id.clone())
             })?;

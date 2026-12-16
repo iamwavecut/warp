@@ -2906,21 +2906,31 @@ impl BlockList {
     /// This is used to insert a block snapshot from a CLI agent conversation
     /// into an already-initialized block list.
     pub fn insert_restored_block(&mut self, block: &SerializedBlock) {
-        let did_active_block_receive_precmd = self.active_block().has_received_precmd();
-        let mut processor = Processor::new();
-        self.restore_block(block, BootstrapStage::PostBootstrapPrecmd, &mut processor);
-        // restore_block consumed the previous active block and made the restored
-        // block the new active (finished) block. Create a fresh active block so
-        // the terminal can continue accepting input.
-        self.create_new_block(
-            BlockId::new(),
-            self.bootstrap_stage,
-            did_active_block_receive_precmd
-                .then(|| self.last_populated_precmd_payload.clone())
-                .flatten(),
-            None,
-        );
+        self.insert_restored_blocks(std::iter::once(block));
+    }
 
+    pub fn insert_restored_blocks<'a>(
+        &mut self,
+        blocks: impl Iterator<Item = &'a SerializedBlock>,
+    ) {
+        let mut blocks = blocks.peekable();
+        if blocks.peek().is_none() {
+            return;
+        }
+        let prompt = self
+            .active_block()
+            .has_received_precmd()
+            .then(|| self.last_populated_precmd_payload.clone())
+            .flatten();
+        for block in blocks {
+            self.restore_block_inner(
+                block,
+                BootstrapStage::PostBootstrapPrecmd,
+                &mut Processor::new(),
+                true,
+            );
+        }
+        self.create_new_block(BlockId::new(), self.bootstrap_stage, prompt, None);
         self.active_block_mut().disable_reset_grid_checks();
     }
 
@@ -3096,6 +3106,16 @@ impl BlockList {
         bootstrap_stage: BootstrapStage,
         processor: &mut Processor,
     ) {
+        self.restore_block_inner(block, bootstrap_stage, processor, false);
+    }
+
+    fn restore_block_inner(
+        &mut self,
+        block: &SerializedBlock,
+        bootstrap_stage: BootstrapStage,
+        processor: &mut Processor,
+        replayed: bool,
+    ) {
         let prompt_metadata = PromptMetadata {
             pwd: block.pwd.clone(),
             git_head: block.git_head.clone(),
@@ -3118,6 +3138,7 @@ impl BlockList {
             Some(prompt_metadata),
             block.is_local,
         );
+        self.active_block_mut().replayed = replayed;
         if let Some(shell_host) = &block.shell_host {
             self.active_block_mut().set_shell_host(shell_host.clone());
         }

@@ -1,6 +1,30 @@
 use super::*;
 
 #[test]
+fn local_mcp_preserves_structured_content_after_text() {
+    use api::call_mcp_tool_result::{Result::Success, success::result::Result::Text};
+    let response = serde_json::from_value(serde_json::json!({
+        "content": [{"type":"text","text":"summary"}],
+        "structuredContent": {"count": 2}
+    }))
+    .unwrap();
+    let Success(success) = convert_mcp_tool_call_result(response) else {
+        panic!()
+    };
+    let texts: Vec<_> = success
+        .results
+        .into_iter()
+        .map(|item| {
+            let Some(Text(text)) = item.result else {
+                panic!()
+            };
+            text.text
+        })
+        .collect();
+    assert_eq!(texts, ["summary", r#"{"count":2}"#]);
+}
+
+#[test]
 fn local_mcp_resource_contents_convert_to_agent_results() {
     let text = convert_mcp_resource_content(rmcp::model::ResourceContents::text(
         "local file contents",

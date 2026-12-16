@@ -747,10 +747,14 @@ impl QueuedQueryModel {
 
     /// Selects a ready correction without crossing durable queue barriers.
     pub fn steering_head(&self, conversation_id: AIConversationId) -> Option<&QueuedQuery> {
+        self.waiting_prompt(conversation_id)
+            .filter(|head| head.origin == QueuedQueryOrigin::LocalSteering)
+    }
+
+    pub fn waiting_prompt(&self, conversation_id: AIConversationId) -> Option<&QueuedQuery> {
         let state = self.queues.get(&conversation_id)?;
         let head = state.queue.first()?;
-        (head.origin == QueuedQueryOrigin::LocalSteering
-            && !head.is_command()
+        (!head.is_command()
             && state.editing != Some(head.id)
             && matches!(
                 self.peek_autofire(conversation_id),

@@ -253,6 +253,12 @@ impl ThirdPartyHarness for AcpHarness {
             .join("\n\n");
         let attachments = AttachmentResolver::default();
         Ok(Box::new(AcpHarnessRunner {
+            claude_effort: third_party_harness_model_config
+                .filter(|_| self.harness == Harness::Claude)
+                .and_then(|config| config.reasoning_level.as_deref())
+                .map(str::trim)
+                .filter(|level| !level.is_empty())
+                .map(str::to_owned),
             harness: self.harness,
             launch: self.launch.clone(),
             user_prompt: prompt.to_owned(),
@@ -280,6 +286,7 @@ struct RunningAgent {
 }
 
 pub(crate) struct AcpHarnessRunner {
+    claude_effort: Option<String>,
     harness: Harness,
     launch: AcpLaunchSpec,
     /// The prompt as the user wrote it, echoed into the conversation.
@@ -472,6 +479,12 @@ impl HarnessRunner for AcpHarnessRunner {
                 )
                 .await
                 .context("session/new failed")?;
+            if let Some(effort) = self.claude_effort.as_deref() {
+                let id = session.effort_option(effort).context("Claude ACP does not advertise the requested reasoning effort")?;
+                let _: Value = connection.request("session/set_config_option", serde_json::json!({
+                    "sessionId": session.session_id, "configId": id, "value": effort
+                })).await.context("Claude ACP could not set reasoning effort")?;
+            }
             Ok::<_, anyhow::Error>((session.session_id, sent_system_prompt))
         }
         .fuse();

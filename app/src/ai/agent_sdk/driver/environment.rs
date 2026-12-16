@@ -141,12 +141,22 @@ async fn prepare_environment_impl(
         }
     }
 
-    let has_setup_commands = !setup_commands.is_empty();
-    if has_setup_commands {
+    let mut cleanup_ci = None;
+    if !setup_commands.is_empty() {
         // Set CI=true so setup commands run in a CI-like environment. This should help us run
         // non-interactive versions of setup commands, as many command line tools recognize the CI
         // environment variable.
-        execute_command("export CI=true".to_string(), spawner).await?;
+        let shell = spawner
+            .spawn(|driver, ctx| {
+                driver
+                    .active_session_shell_type(ctx)
+                    .unwrap_or(ShellType::Bash)
+            })
+            .await
+            .unwrap_or(ShellType::Bash);
+        let (setup, cleanup) = setup_ci_commands(shell);
+        execute_command(setup.to_string(), spawner).await?;
+        cleanup_ci = Some(cleanup);
     }
 
     for command in setup_commands {
@@ -174,10 +184,10 @@ async fn prepare_environment_impl(
         );
     }
 
-    if has_setup_commands {
+    if let Some(cleanup) = cleanup_ci {
         // Unset CI after setup commands complete so the agent session
         // does not run with CI=true.
-        execute_command("unset CI".to_string(), spawner).await?;
+        execute_command(cleanup.to_string(), spawner).await?;
     }
 
     if !github_repos.is_empty() {
@@ -618,6 +628,13 @@ async fn terminal_directory_exists(
             source => PrepareEnvironmentError::TerminalDriver { source },
         })?;
     Ok(output.status == CommandExitStatus::Success)
+}
+
+fn setup_ci_commands(shell: ShellType) -> (&'static str, &'static str) {
+    match shell {
+        ShellType::PowerShell => ("$env:CI = 'true'", "Remove-Item Env:CI"),
+        _ => ("export CI=true", "unset CI"),
+    }
 }
 
 #[cfg(test)]

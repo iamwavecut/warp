@@ -344,6 +344,7 @@ pub struct Block {
     /// Blocks for in-band commands are hidden by default, but still created and stored in the
     /// model because they may be shown for debugging purposes.
     pub(super) is_for_in_band_command: bool,
+    pub(super) replayed: bool,
 
     /// `true` if this command block corresponds to a startup command in an oz environment executed
     /// in cloud mode.
@@ -516,6 +517,9 @@ pub struct PromptInfo {
 
 impl From<&Block> for BlockType {
     fn from(block: &Block) -> Self {
+        if block.replayed {
+            return BlockType::Restored;
+        }
         if block.is_for_in_band_command {
             return BlockType::InBandCommand;
         }
@@ -985,6 +989,7 @@ impl Block {
             block_index,
             shell_host: None,
             is_for_in_band_command: false,
+            replayed: false,
             env_var_metadata: None,
             interaction_mode: InteractionMode::default(),
             block_banner: None,
@@ -1488,7 +1493,7 @@ impl Block {
         &self,
         agent_view_state: &AgentViewState,
     ) -> bool {
-        !self.should_hide_block(agent_view_state) && !self.is_restored()
+        !self.should_hide_block(agent_view_state) && !self.is_restored() && !self.replayed
     }
 
     pub fn index(&self) -> BlockIndex {

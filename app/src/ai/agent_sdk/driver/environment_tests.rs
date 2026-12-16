@@ -1,4 +1,17 @@
 use super::single_repo_name;
+
+#[test]
+fn setup_ci_commands_match_the_active_shell() {
+    use super::{ShellType, setup_ci_commands};
+    assert_eq!(
+        setup_ci_commands(ShellType::PowerShell),
+        ("$env:CI = 'true'", "Remove-Item Env:CI")
+    );
+    assert_eq!(
+        setup_ci_commands(ShellType::Bash),
+        ("export CI=true", "unset CI")
+    );
+}
 use crate::ai::agent_environments::GithubRepo;
 
 use super::{PrepareEnvironmentError, await_environment_command};

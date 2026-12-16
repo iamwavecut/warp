@@ -1090,13 +1090,16 @@ fn queued_command_completion_requires_its_terminal_block_marker() {
                 )
             })
             .expect("command block marker should be recorded");
+        append_user(&model, &mut app, conversation_id, "next");
+        append_user(&model, &mut app, conversation_id, "later");
+        assert!(model.read(&app, |m, _| m.waiting_prompt(conversation_id).is_none()));
 
         let unrelated = model.update(&mut app, |model, ctx| {
             model.complete_command_for_block("other-block", Some(7), ctx)
         });
         assert!(matches!(unrelated, Ok(None)));
         model.read(&app, |model, _| {
-            assert_eq!(model.queue(conversation_id).len(), 1);
+            assert_eq!(model.queue(conversation_id).len(), 3);
         });
 
         let completed = model
@@ -1106,7 +1109,10 @@ fn queued_command_completion_requires_its_terminal_block_marker() {
             .expect("matching command completion should persist");
         assert!(completed.is_some());
         model.read(&app, |model, _| {
-            assert!(model.queue(conversation_id).is_empty());
+            assert_eq!(model.queue(conversation_id).len(), 2);
+            assert_eq!(model.waiting_prompt(conversation_id).unwrap().text(), "next");
+            assert!(model.steering_head(conversation_id).is_none());
+            assert!(matches!(model.peek_autofire(conversation_id), Some(AutofireAction::Submit { text }) if text == "next"));
         });
     });
 }

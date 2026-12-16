@@ -158,6 +158,26 @@ pub(super) struct HttpHeader {
 #[serde(rename_all = "camelCase")]
 pub(super) struct NewSessionResponse {
     pub session_id: String,
+    #[serde(default)]
+    config_options: Option<Vec<Value>>,
+}
+
+impl NewSessionResponse {
+    pub(super) fn effort_option(&self, effort: &str) -> Option<&str> {
+        fn contains(options: &Value, effort: &str) -> bool {
+            options.as_array().is_some_and(|items| {
+                items.iter().any(|item| {
+                    item["value"].as_str() == Some(effort) || contains(&item["options"], effort)
+                })
+            })
+        }
+        self.config_options.as_ref()?.iter().find(|setting| {
+            setting["category"] == "thought_level"
+                && setting["type"] == "select"
+                && contains(&setting["options"], effort)
+        })?["id"]
+            .as_str()
+    }
 }
 
 #[derive(Serialize)]
