@@ -251,6 +251,12 @@ providers change, and use the same condition for terminal hints and their action
 
 ## Agent Harnesses
 
+Codex device sign-in is an explicit third-party CLI action. Use the installed
+Codex app-server over stdio for authentication and model discovery. Keep the
+login with Codex and start the selected model in a local terminal. Import
+other harnesses only after review. Never copy credentials, execute config
+values, or bind an imported endpoint to an existing secure key.
+
 Relevant files:
 
 - `app/src/ai/agent_sdk/driver/harness/codex.rs`

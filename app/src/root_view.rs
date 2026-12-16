@@ -804,7 +804,7 @@ fn open_mcp_settings_in_new_window(args: &OpenMCPSettingsArgs, ctx: &mut AppCont
     });
 }
 
-/// Opens a new window and shows the Codex modal.
+/// Opens a new window and shows Codex settings.
 fn open_codex_in_new_window(_: &(), ctx: &mut AppContext) {
     let root_handle = open_new_window_get_handles(None, ctx).1;
     root_handle.update(ctx, |root_view, ctx| {
@@ -812,7 +812,7 @@ fn open_codex_in_new_window(_: &(), ctx: &mut AppContext) {
             &root_view.auth_onboarding_state
         {
             workspace_view_handle.update(ctx, |workspace, ctx| {
-                workspace.open_codex_modal(ctx);
+                workspace.open_codex_settings(ctx);
             });
         }
     });
@@ -1930,16 +1930,16 @@ impl RootView {
         true
     }
 
-    /// Opens the Codex modal in an existing window.
+    /// Opens Codex settings in an existing window.
     pub fn open_codex_in_existing_window(&mut self, _: &(), ctx: &mut ViewContext<Self>) -> bool {
         let window_id = ctx.window_id();
         if let AuthOnboardingState::Terminal(handle) = &self.auth_onboarding_state {
             handle.update(ctx, |workspace, ctx| {
-                workspace.open_codex_modal(ctx);
+                workspace.open_codex_settings(ctx);
             });
             ctx.windows().show_window_and_focus_app(window_id);
         } else {
-            report_error!("Auth not complete before trying to open Codex modal");
+            report_error!("Auth not complete before trying to open Codex settings");
         }
         true
     }

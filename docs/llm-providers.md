@@ -9,6 +9,35 @@ Open **Settings → AI → LLM providers** to configure each connection separate
 
 API keys remain in secure storage. Alternatively, configure an API-key environment variable; a leading `$` is accepted. Keyless local endpoints are supported. Use **Check models** to retrieve the model pool with the selected protocol's authentication.
 
+## Codex CLI
+
+1. Install the [Codex CLI](https://developers.openai.com/codex/cli/). Open **LLM providers** or choose **Codex models…** in the new session menu.
+2. Select **Sign in with Codex**. Warp checks for an existing ChatGPT login through the [Codex app-server](https://developers.openai.com/codex/app-server/).
+3. If prompted, select **Open OpenAI device page** and enter the code there. Keep the code private. You can cancel while sign-in is pending.
+4. Select a model and choose a directory. Warp opens a new interactive Codex terminal there.
+
+The installed CLI stores and refreshes the login. Warp keeps the returned model list in memory. Use **Refresh Codex models** after account changes.
+If the CLI uses another login method, switch to ChatGPT in the CLI first. The Codex subscription applies to CLI sessions. The built-in Warp agent uses the direct connections below.
+
+## Import local models
+
+Select **Import models…** to read these user files. Warp does not execute the harnesses or contact model endpoints during import.
+
+| Source | File | Supported entries |
+| --- | --- | --- |
+| Pi | `~/.pi/agent/models.json` | `providers` with `baseUrl`, `models[].id` and a provider or model `api` |
+| Oh My Pi | `~/.omp/agent/models.yml` or `models.yaml` | Same fields in YAML |
+| OpenCode | `~/.config/opencode/opencode.json` | `provider` with `options.baseURL`, an explicit SDK package and a `models` map |
+
+Pi and Oh My Pi support `openai-completions`, `openai-responses` and `anthropic-messages`. OpenCode supports `@ai-sdk/openai-compatible`, `@ai-sdk/openai` and `@ai-sdk/anthropic`.
+Use regular files up to 1 MiB. The preview accepts up to 256 models. It skips implicit catalogs, unrecognized protocols and dynamic endpoints.
+
+1. Review the destination, protocol and proposed provider name. Select individual models or **Select all** for one group.
+2. Select **Import selected**. **Cancel** discards the preview. Existing providers keep their settings.
+3. Configure any required key or environment variable on the new provider. Select **Check models** to test the connection.
+
+Warp copies only connection metadata. The importer ignores headers, authentication fields, environment bindings, commands and login stores. Custom transport options require manual configuration.
+
 ## Configuration
 
 Each entry under `agents.custom_providers` represents one connection. Multiple entries can share a URL while using different names, protocols, model lists and caching settings.

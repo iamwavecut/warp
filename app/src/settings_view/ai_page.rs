@@ -88,6 +88,9 @@ use super::{
     },
 };
 
+#[cfg(feature = "local_fs")]
+mod connections;
+
 /// Identifies which subpage of the AI settings the user is viewing.
 /// When `None`, the page shows all widgets (legacy/full view).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -482,6 +485,8 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
 pub struct AISettingsPageView {
     page: PageType<Self>,
     active_subpage: Option<AISubpage>,
+    #[cfg(feature = "local_fs")]
+    connections: connections::State,
     custom_provider_keys_ready: bool,
     provider_editor_error_state: ProviderEditorErrorState,
     local_only_icon_tooltip_states: RefCell<HashMap<String, MouseStateHandle>>,
@@ -1467,6 +1472,8 @@ impl AISettingsPageView {
         Self {
             page: Self::build_page(None, provider_editor_error_state.clone(), ctx),
             active_subpage: None,
+            #[cfg(feature = "local_fs")]
+            connections: Default::default(),
             custom_provider_keys_ready,
             provider_editor_error_state,
             autodetection_denylist_editor,
@@ -1518,6 +1525,8 @@ impl AISettingsPageView {
     /// Set the active subpage and rebuild the widget list to show only relevant widgets.
     pub fn set_active_subpage(&mut self, subpage: Option<AISubpage>, ctx: &mut ViewContext<Self>) {
         if self.active_subpage != subpage {
+            #[cfg(feature = "local_fs")]
+            self.connections.close_pending();
             self.active_subpage = subpage;
             self.page = Self::build_page(subpage, self.provider_editor_error_state.clone(), ctx);
             ctx.notify();
@@ -2321,6 +2330,8 @@ pub enum AISettingsPageAction {
     ToggleAwsBedrockAutoLogin,
     ToggleAwsBedrockCredentialsEnabled,
     RefreshAwsBedrockCredentials,
+    #[cfg(feature = "local_fs")]
+    Connection(connections::Action),
     AddLLMProvider,
     RemoveLLMProvider(String),
     SetLLMProviderProtocol {
@@ -2857,6 +2868,8 @@ impl TypedActionView for AISettingsPageView {
                 });
                 ctx.notify();
             }
+            #[cfg(feature = "local_fs")]
+            AISettingsPageAction::Connection(action) => self.handle_connection(*action, ctx),
             AISettingsPageAction::AddLLMProvider => {
                 if !custom_provider_editor_actions_allowed(
                     ApiKeyManager::as_ref(ctx).keys_ready(),
@@ -7385,7 +7398,7 @@ impl SettingsWidget for LLMProvidersWidget {
     type View = AISettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "llm providers openai compatible custom local byo byok api key environment variable models"
+        "llm providers openai compatible custom local byo byok api key environment variable models codex chatgpt import pi omp opencode"
     }
 
     fn render(
@@ -7421,6 +7434,9 @@ impl SettingsWidget for LLMProvidersWidget {
                 true,
                 app,
             ));
+
+        #[cfg(feature = "local_fs")]
+        content.add_child(_view.connections.render(appearance, app));
 
         if let Some(error) = self.editor_error_state.global_message() {
             content.add_child(
