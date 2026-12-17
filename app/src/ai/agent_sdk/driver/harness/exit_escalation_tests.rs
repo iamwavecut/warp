@@ -1,5 +1,23 @@
 use super::{ExitEscalation, ExitEscalationAction, ExitEscalationEvent, ExitEscalationPhase};
 
+#[test]
+fn windows_acp_grace_period_only_applies_to_normal_shutdown() {
+    use super::followup_delay;
+    use std::time::Duration;
+    assert_eq!(
+        followup_delay(ExitEscalationEvent::ShutdownRequested, true),
+        Duration::from_secs(15)
+    );
+    assert_eq!(
+        followup_delay(ExitEscalationEvent::ShutdownRequested, false),
+        Duration::from_secs(1)
+    );
+    assert_eq!(
+        followup_delay(ExitEscalationEvent::ScannerDetected, true),
+        Duration::from_secs(1)
+    );
+}
+
 fn actions_for(events: &[ExitEscalationEvent]) -> (ExitEscalation, Vec<ExitEscalationAction>) {
     let mut escalation = ExitEscalation::new();
     let actions = events

@@ -105,7 +105,6 @@ use termination::InterruptWatch;
 const MCP_SERVER_STARTUP_TIMEOUT: Duration = Duration::from_secs(20);
 const HARNESS_SAVE_INTERVAL: Duration = Duration::from_secs(30);
 const HARNESS_FINAL_SAVE_BUDGET: Duration = Duration::from_secs(30);
-const HARNESS_EXIT_FOLLOWUP_DELAY: Duration = Duration::from_secs(1);
 const HARNESS_EXIT_TIMEOUT_AFTER_FOLLOWUP: Duration = Duration::from_secs(14);
 /// Timeout for individual harness auth preflight commands.
 const PREFLIGHT_CHECK_TIMEOUT: Duration = Duration::from_secs(30);
@@ -2424,7 +2423,7 @@ impl AgentDriver {
 
         let resolved = futures::select! {
             exit_code = command_handle => Some(exit_code),
-            _ = warpui::r#async::Timer::after(HARNESS_EXIT_FOLLOWUP_DELAY).fuse() => None,
+            _ = warpui::r#async::Timer::after(harness::exit_escalation::followup_delay(start_event, runner.waits_for_windows_acp_exit())).fuse() => None,
         };
         if let Some(exit_code) = resolved {
             let _ = escalation.on_event(ExitEscalationEvent::CommandExited);

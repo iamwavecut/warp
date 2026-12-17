@@ -360,6 +360,10 @@ pub(crate) trait HarnessRunner: Send + Sync {
     /// Gracefully ask the harness to exit.
     async fn exit(&self, foreground: &ModelSpawner<AgentDriver>) -> Result<()>;
 
+    fn waits_for_windows_acp_exit(&self) -> bool {
+        false
+    }
+
     /// Retry a dropped exit write or accept a default confirmation after [`Self::exit`].
     async fn exit_followup(&self, _foreground: &ModelSpawner<AgentDriver>) -> Result<()> {
         Ok(())

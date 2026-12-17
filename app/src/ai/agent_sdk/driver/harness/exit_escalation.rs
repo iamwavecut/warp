@@ -81,6 +81,14 @@ impl ExitEscalation {
     }
 }
 
+pub(crate) fn followup_delay(event: ExitEscalationEvent, windows_acp: bool) -> std::time::Duration {
+    if windows_acp && event == ExitEscalationEvent::ShutdownRequested {
+        std::time::Duration::from_secs(15)
+    } else {
+        std::time::Duration::from_secs(1)
+    }
+}
+
 #[cfg(test)]
 #[path = "exit_escalation_tests.rs"]
 mod tests;

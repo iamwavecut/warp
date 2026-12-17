@@ -617,8 +617,11 @@ impl HarnessRunner for AcpHarnessRunner {
         Ok(())
     }
 
-    /// Interrupts the agent's block; the driver's exit ladder force-kills the process group if
-    /// that is not enough.
+    fn waits_for_windows_acp_exit(&self) -> bool {
+        // Let the bridge drain stdout before Ctrl-C interrupts the PowerShell pipeline.
+        cfg!(windows)
+    }
+
     async fn exit_followup(&self, foreground: &ModelSpawner<AgentDriver>) -> Result<()> {
         if self.running_agent().is_some() {
             self.interrupt_terminal(foreground).await;

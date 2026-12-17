@@ -129,11 +129,14 @@ fn cancel_all_cancels_running_and_queued_tasks() {
         "queued-task",
     ));
 
-    // Give the processor time to start executing the first task.
-    std::thread::sleep(Duration::from_millis(50));
-
-    // Cancel everything.
+    // Cancel only after the worker registered the running task.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while queue.active_task_handle.lock().unwrap().is_none() {
+        assert!(std::time::Instant::now() < deadline, "worker did not start");
+        std::thread::yield_now();
+    }
     queue.cancel_all();
+    assert!(queue.task_map.lock().unwrap().is_empty());
 
     // Both receivers should resolve to Err(Canceled) since their senders
     // were dropped without sending a result.
