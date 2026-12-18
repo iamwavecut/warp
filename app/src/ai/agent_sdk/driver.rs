@@ -2084,6 +2084,8 @@ impl AgentDriver {
 
         // Periodically save the conversation while the command is running and handle
         // exiting gracefully once the idle timeout elapses.
+        let mut driver_shutdown = false;
+        let mut settled_success = false;
         let command_result = loop {
             futures::select! {
                 exit_code = command_handle => break exit_code,
@@ -2093,12 +2095,28 @@ impl AgentDriver {
                         me.request_harness_save(SavePoint::Periodic, ctx);
                     }).await?;
                 }
-                _ = harness_exit_rx => {
-                    let awaiting_input = foreground.spawn(|me, ctx| {
-                        let view_id = me.terminal_driver.as_ref(ctx).terminal_view().id();
-                        CLIAgentSessionsModel::handle(ctx).as_ref(ctx).session(view_id)
-                            .is_some_and(|session| session.is_blocked_on_needs_input())
+                signal = harness_exit_rx => {
+                    let native = runner.drives_native_conversation();
+                    let (awaiting_input, success) = foreground.spawn(move |me, ctx| {
+                        let terminal = me.terminal_driver.as_ref(ctx).terminal_view().clone();
+                        let sessions = CLIAgentSessionsModel::as_ref(ctx);
+                        let session = sessions.session(terminal.id());
+                        let blocked = session.is_some_and(|s| s.is_blocked_on_needs_input());
+                        let success = if native {
+                            terminal.as_ref(ctx).ai_controller().clone().update(ctx, |controller, ctx| {
+                                controller.close_external_harness_prompts();
+                                matches!(controller.native_prompt_conversation_id().and_then(|id| {
+                                    BlocklistAIHistoryModel::as_ref(ctx).conversation(&id)
+                                        .and_then(conversation_output_status_from_conversation)
+                                }), Some(AmbientConversationStatus::Success))
+                            })
+                        } else {
+                            session.is_some_and(|s| matches!(s.status, CLIAgentSessionStatus::Success))
+                        };
+                        (blocked, success)
                     }).await?;
+                    driver_shutdown = signal.is_ok() && !awaiting_input;
+                    settled_success = success;
                     break Self::exit_harness_bounded(
                         runner.as_ref(),
                         &harness_name,
@@ -2154,8 +2172,11 @@ impl AgentDriver {
             }
         };
 
+        let accepted = command_result.as_ref().is_ok_and(|code| {
+            harness_failure::accept_exit(code.was_successful(), driver_shutdown, settled_success)
+        });
         let failure_output = match command_result.as_ref() {
-            Ok(exit_code) if !exit_code.was_successful() => {
+            Ok(exit_code) if !accepted => {
                 Self::fetch_harness_failure_output(&block_id, foreground, exit_code.value()).await
             }
             Ok(_) | Err(_) => harness_failure::HarnessFailureOutput::default(),
@@ -2185,7 +2206,7 @@ impl AgentDriver {
             .flatten();
         let cleanup_disposition = if final_save_error.is_none()
             && detected_runtime_failure.is_none()
-            && (matches!(command_result.as_ref(), Ok(exit_code) if exit_code.was_successful())
+            && (accepted
                 || matches!(
                     command_result.as_ref(),
                     Err(AgentDriverError::ConversationBlocked { .. })
@@ -2261,7 +2282,7 @@ impl AgentDriver {
         let exit_code = command_result?;
         log::debug!("Agent harness exited with status {exit_code}");
 
-        if exit_code.was_successful() {
+        if accepted {
             Ok(())
         } else {
             Err(AgentDriverError::HarnessCommandFailed {
@@ -2330,6 +2351,15 @@ impl AgentDriver {
         foreground: &ModelSpawner<Self>,
         exit_code: i32,
     ) -> harness_failure::HarnessFailureOutput {
+        Self::sanitized_harness_output(block_id, foreground)
+            .await
+            .with_exit_code_hint(exit_code)
+    }
+
+    async fn sanitized_harness_output(
+        block_id: &BlockId,
+        foreground: &ModelSpawner<Self>,
+    ) -> harness_failure::HarnessFailureOutput {
         let block_id = block_id.clone();
         let captured = foreground
             .spawn(move |me, ctx| {
@@ -2378,7 +2408,7 @@ impl AgentDriver {
             }
             Ok(None) | Err(_) => harness_failure::HarnessFailureOutput::default(),
         };
-        output.with_exit_code_hint(exit_code)
+        output
     }
 
     async fn exit_harness_bounded(

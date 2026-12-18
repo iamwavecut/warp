@@ -4,7 +4,15 @@ use std::fmt;
 #[derive(Debug, Default)]
 pub struct HarnessFailureOutput(String);
 
+pub(super) fn accept_exit(clean_exit: bool, driver_shutdown: bool, settled_success: bool) -> bool {
+    clean_exit || (driver_shutdown && settled_success)
+}
+
 impl HarnessFailureOutput {
+    pub(in crate::ai::agent_sdk::driver) fn handshake_detail(&self, reason: &str) -> String {
+        format!("{reason}{self}")
+    }
+
     pub(super) fn from_plaintext(
         mut text: String,
         known_secrets: &[&str],

@@ -84,6 +84,12 @@ impl BlocklistAIController {
         self.native_prompt_conversation_id = Some(id);
         id
     }
+    pub(in crate::ai) fn close_external_harness_prompts(&mut self) {
+        if let Some(sink) = self.external_harness_prompt_sink.take() {
+            sink.close();
+        }
+    }
+
     /// Diverts prompts injected into the bound native conversation to an external harness.
     pub(in crate::ai) fn set_external_harness_prompt_sink(
         &mut self,

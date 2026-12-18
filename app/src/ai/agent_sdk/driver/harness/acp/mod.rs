@@ -397,8 +397,11 @@ impl HarnessRunner for AcpHarnessRunner {
         let (reader, writer) = match listener.accept(HANDSHAKE_TIMEOUT).await {
             Ok(halves) => halves,
             Err(error) => {
+                let output =
+                    AgentDriver::sanitized_harness_output(command_handle.block_id(), foreground)
+                        .await;
                 self.interrupt_terminal(foreground).await;
-                return Err(self.setup_failed(format!("{error:#}")));
+                return Err(self.setup_failed(output.handshake_detail(&format!("{error:#}"))));
             }
         };
         log::info!("ACP harness startup: stage=local_bridge event=completed");
@@ -500,8 +503,11 @@ impl HarnessRunner for AcpHarnessRunner {
             Ok(session_id) => session_id,
             Err(error) => {
                 connection.close().await;
+                let output =
+                    AgentDriver::sanitized_harness_output(command_handle.block_id(), foreground)
+                        .await;
                 self.interrupt_terminal(foreground).await;
-                return Err(self.setup_failed(format!("{error:#}")));
+                return Err(self.setup_failed(output.handshake_detail(&format!("{error:#}"))));
             }
         };
         log::info!("ACP session {session_id} created");

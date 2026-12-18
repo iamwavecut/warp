@@ -303,8 +303,21 @@ fn external_harness_followups_require_a_live_local_channel_after_history_restore
                     )
                     .unwrap();
                 assert_eq!(receiver.try_recv().unwrap().text, "continue locally");
+                controller.close_external_harness_prompts();
+                assert!(
+                    controller
+                        .send_query(
+                            make_query(ctx),
+                            EntrypointType::UserInitiated,
+                            None,
+                            false,
+                            ctx
+                        )
+                        .is_err()
+                );
+                assert!(receiver.is_closed());
+                assert!(receiver.is_empty());
                 controller.native_prompt_conversation_id = None;
-                controller.external_harness_prompt_sink = None;
                 let error = controller
                     .send_query(
                         make_query(ctx),

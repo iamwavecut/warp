@@ -1,6 +1,31 @@
 use super::HarnessFailureOutput;
 use crate::ai::agent_sdk::driver::AgentDriverError;
 
+#[test]
+fn settled_shutdown_preserves_only_successful_turns() {
+    use super::accept_exit;
+    assert!(accept_exit(false, true, true));
+    assert!(!accept_exit(false, false, true));
+    assert!(!accept_exit(false, true, false));
+    assert!(accept_exit(true, false, false));
+}
+
+#[test]
+fn handshake_detail_filters_secrets_before_display() {
+    let output = HarnessFailureOutput::from_plaintext(
+        "adapter failed: fixture-marker".into(),
+        &["fixture-marker"],
+        &[],
+    );
+    let detail = output.handshake_detail("session/new failed");
+    assert!(detail.contains("adapter failed"));
+    assert!(!detail.contains("fixture-marker"));
+    assert_eq!(
+        HarnessFailureOutput::default().handshake_detail("timeout"),
+        "timeout"
+    );
+}
+
 fn message(text: &str, secrets: &[&str]) -> String {
     AgentDriverError::HarnessCommandFailed {
         exit_code: 7,
