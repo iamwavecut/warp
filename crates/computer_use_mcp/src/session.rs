@@ -25,6 +25,10 @@ pub(crate) enum SessionCommand {
         title: Option<String>,
         description: Option<String>,
     },
+    #[cfg(target_os = "macos")]
+    Narrate {
+        text: String,
+    },
     StopRecording {
         recording_id: String,
         discard: bool,
@@ -82,6 +86,17 @@ impl Session {
             } => self.handle(request, screenshot_after_input).await,
             SessionCommand::StartRecording { title, description } => {
                 self.start_recording(title, description).await
+            }
+            #[cfg(target_os = "macos")]
+            SessionCommand::Narrate { text } => {
+                self.recording
+                    .as_mut()
+                    .ok_or("No recording is in progress.")?
+                    .narrate(&text)?;
+                Ok(ToolOutput {
+                    text: json!({"status":"recorded"}).to_string(),
+                    image: None,
+                })
             }
             SessionCommand::StopRecording {
                 recording_id,

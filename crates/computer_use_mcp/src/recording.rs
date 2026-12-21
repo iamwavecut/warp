@@ -7,6 +7,10 @@ use serde_json::{Value, json};
 
 use crate::{ToolError, publish};
 
+#[cfg(target_os = "macos")]
+#[path = "narration.rs"]
+mod narration;
+
 /// Where finished recordings are published.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecordingDestination {
@@ -28,6 +32,8 @@ pub(crate) struct ActiveRecording {
     started: std::time::Instant,
     #[cfg(target_os = "macos")]
     actions: Vec<(f64, f64)>,
+    #[cfg(target_os = "macos")]
+    cues: Vec<(u64, String)>,
 }
 
 impl ActiveRecording {
@@ -46,7 +52,23 @@ impl ActiveRecording {
             started: std::time::Instant::now(),
             #[cfg(target_os = "macos")]
             actions: Vec::new(),
+            #[cfg(target_os = "macos")]
+            cues: Vec::new(),
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn narrate(&mut self, text: &str) -> Result<(), ToolError> {
+        let text = text.trim();
+        if text.is_empty() || text.chars().count() > 500 || text.contains("[[") {
+            return Err("Use 1–500 characters of plain speech.".into());
+        }
+        if self.cues.len() >= 128 {
+            return Err("Recording narration limit reached.".into());
+        }
+        self.cues
+            .push((self.started.elapsed().as_millis() as u64, text.to_owned()));
+        Ok(())
     }
 
     pub fn id(&self) -> &str {
@@ -85,7 +107,20 @@ pub(crate) async fn finish(
         .map_err(|error| format!("Failed to stop the recording: {error}"))?;
     let RecordingDestination::Directory(directory) = destination;
     #[cfg(target_os = "macos")]
-    trim_recording(&output.path, &actions, output.duration.as_secs_f64()).await;
+    let narrated = !recording.cues.is_empty()
+        && tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            narration::mix(&output.path, &recording.cues),
+        )
+        .await
+        .ok()
+        .flatten()
+        .is_some();
+    // Keep the original timeline when speech is present.
+    #[cfg(target_os = "macos")]
+    if !narrated {
+        trim_recording(&output.path, &actions, output.duration.as_secs_f64()).await;
+    }
     let saved = publish::move_into(&output.path, directory)
         .await
         .map_err(|error| {
@@ -96,6 +131,10 @@ pub(crate) async fn finish(
         });
     let mut summary =
         json!({"status": "saved", "path": saved?, "title": title, "description": description});
+    #[cfg(target_os = "macos")]
+    if !recording.cues.is_empty() {
+        summary["narrated"] = json!(narrated);
+    }
     summary["duration_secs"] = json!(output.duration.as_secs_f64());
     summary["width_px"] = json!(output.width);
     summary["height_px"] = json!(output.height);

@@ -48,6 +48,10 @@ impl ComputerUseMcpServer {
         let mut tool_router = Self::computer_tool_router();
         if config.recording.is_some() {
             tool_router += Self::recording_tool_router();
+            #[cfg(target_os = "macos")]
+            {
+                tool_router += Self::narration_tool_router();
+            }
         }
         Self {
             session: Arc::new(Mutex::new(Session::new(config, actor_factory, recorder))),
@@ -482,6 +486,26 @@ struct StopRecordingArgs {
     recording_id: String,
     /// Whether to throw the video away instead of publishing it. Defaults to false.
     discard: Option<bool>,
+}
+
+#[cfg(target_os = "macos")]
+#[derive(Deserialize, JsonSchema)]
+struct NarrateArgs {
+    text: String,
+}
+
+#[cfg(target_os = "macos")]
+#[tool_router(router = narration_tool_router)]
+impl ComputerUseMcpServer {
+    #[tool(
+        description = "Only during a requested narrated demo, add one short line of local speech at the current time (1–500 characters). Describe visible changes. Never include sensitive input. Check narrated in the saved result before claiming audio."
+    )]
+    async fn narrate(
+        &self,
+        Parameters(args): Parameters<NarrateArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(SessionCommand::Narrate { text: args.text }).await
+    }
 }
 
 #[tool_router(router = recording_tool_router)]

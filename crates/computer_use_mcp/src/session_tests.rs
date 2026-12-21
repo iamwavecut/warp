@@ -333,6 +333,28 @@ async fn recording_requires_a_destination() {
     assert_eq!(error.to_string(), "Recording is disabled.");
 }
 
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn narration_requires_a_live_recording_and_short_nonempty_text() {
+    let log = FakeActorLog::default();
+    let recordings = tempfile::tempdir().unwrap();
+    let mut session = recording_session(&log, recordings.path());
+    let cue = |text: &str| SessionCommand::Narrate { text: text.into() };
+    assert!(session.execute(cue("Hello")).await.is_err());
+    session.execute(start_recording()).await.unwrap();
+    assert!(session.execute(cue("  ")).await.is_err());
+    assert!(session.execute(cue(&"a".repeat(501))).await.is_err());
+    assert_eq!(
+        session.execute(cue("Hello")).await.unwrap().text,
+        r#"{"status":"recorded"}"#
+    );
+    session
+        .execute(stop_recording("recording-1", true))
+        .await
+        .unwrap();
+    assert!(session.execute(cue("Hello")).await.is_err());
+}
+
 #[tokio::test]
 #[cfg(not(target_os = "linux"))]
 async fn recording_survives_input_errors() {

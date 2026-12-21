@@ -89,6 +89,10 @@ async fn recording_tools_are_listed_when_recording_is_enabled() {
         .collect();
     assert!(names.contains(&"start_recording".to_owned()));
     assert!(names.contains(&"stop_recording".to_owned()));
+    assert_eq!(
+        names.contains(&"narrate".to_owned()),
+        cfg!(target_os = "macos")
+    );
 }
 
 /// Transcript viewers outside this repository title tool calls from these names, so renaming
@@ -140,7 +144,10 @@ async fn tools_match_the_published_contract() {
         .and_then(|info| info.server_info.clone())
         .expect("server info")
         .name;
-    let contract: Value = serde_json::from_str(include_str!("../tool_contract.json")).unwrap();
+    let mut contract: Value = serde_json::from_str(include_str!("../tool_contract.json")).unwrap();
+    if !cfg!(target_os = "macos") {
+        contract["tools"].as_object_mut().unwrap().remove("narrate");
+    }
     assert_eq!(json!({ "server": server, "tools": tools }), contract);
 }
 
