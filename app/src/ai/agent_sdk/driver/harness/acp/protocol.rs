@@ -75,12 +75,10 @@ impl AgentCapabilities {
     pub(super) fn claude_system_prompt(&self, prompt: Option<&str>) -> Option<SessionRequestMeta> {
         let append = prompt.filter(|text| !text.trim().is_empty())?;
         self.session_capabilities.system_prompt.as_ref()?;
-        Some(SessionRequestMeta {
-            system_prompt: LaunchSystemPrompt {
-                append: append.to_owned(),
-                snapshot: false,
-            },
-        })
+        Some(SessionRequestMeta::SystemPrompt(LaunchSystemPrompt {
+            append: append.to_owned(),
+            snapshot: false,
+        }))
     }
 }
 
@@ -112,12 +110,31 @@ pub(super) struct NewSessionParams {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct SessionRequestMeta {
-    system_prompt: LaunchSystemPrompt,
+pub(super) enum SessionRequestMeta {
+    SystemPrompt(LaunchSystemPrompt),
+    Antigravity {
+        #[serde(rename = "systemPrompt")]
+        system_prompt: AntigravityPrompt,
+    },
+}
+
+impl SessionRequestMeta {
+    pub(super) fn antigravity(text: &str) -> Self {
+        Self::Antigravity {
+            system_prompt: AntigravityPrompt {
+                append: text.to_owned(),
+            },
+        }
+    }
 }
 
 #[derive(Serialize)]
-struct LaunchSystemPrompt {
+pub(super) struct AntigravityPrompt {
+    append: String,
+}
+
+#[derive(Serialize)]
+pub(super) struct LaunchSystemPrompt {
     append: String,
     snapshot: bool,
 }

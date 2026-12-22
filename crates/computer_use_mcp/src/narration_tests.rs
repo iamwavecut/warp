@@ -13,7 +13,7 @@ async fn saved_demo_contains_delayed_speech() {
                 "-f",
                 "lavfi",
                 "-i",
-                "color=size=64x64:duration=4"
+                "color=size=64x64:duration=1.1"
             ])
             .arg(&path)
             .status()
@@ -21,7 +21,18 @@ async fn saved_demo_contains_delayed_speech() {
             .unwrap()
             .success()
     );
-    assert!(mix(&path, &[(1000, "Hello world".into())]).await.is_some());
+    assert!(
+        mix(
+            &path,
+            &[
+                (1000, "This sentence must finish before the next cue".into()),
+                (1010, "End".into())
+            ],
+            1.1
+        )
+        .await
+        .is_some()
+    );
     let audio = Command::new("ffmpeg")
         .arg("-i")
         .arg(path)
@@ -31,5 +42,5 @@ async fn saved_demo_contains_delayed_speech() {
         .unwrap();
     assert!(audio.status.success());
     assert!(audio.stdout[..14000].iter().all(|b| *b == 0));
-    assert!(audio.stdout[16000..].iter().any(|b| *b != 0));
+    assert!(audio.stdout[32000..].iter().any(|b| *b != 0));
 }

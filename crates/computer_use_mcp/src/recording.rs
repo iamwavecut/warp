@@ -110,7 +110,7 @@ pub(crate) async fn finish(
     let narrated = !recording.cues.is_empty()
         && tokio::time::timeout(
             std::time::Duration::from_secs(30),
-            narration::mix(&output.path, &recording.cues),
+            narration::mix(&output.path, &recording.cues, output.duration.as_secs_f64()),
         )
         .await
         .ok()

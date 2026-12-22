@@ -17,6 +17,7 @@ impl AcpLaunchSpec {
             Harness::Codex => ("codex-acp", &[]),
             Harness::Gemini => ("gemini", &["--experimental-acp"]),
             Harness::Pi => ("pi-acp", &[]),
+            Harness::Antigravity => ("antigravity", &["acp"]),
             Harness::Oz | Harness::OpenCode | Harness::Unknown => return None,
         };
         Some(Self {

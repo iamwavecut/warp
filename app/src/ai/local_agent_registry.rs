@@ -609,7 +609,7 @@ impl LocalAgentRegistry {
         }
         if matches!(
             request.harness,
-            Harness::Unknown | Harness::Gemini | Harness::Pi
+            Harness::Unknown | Harness::Gemini | Harness::Pi | Harness::Antigravity
         ) {
             return Err(LocalAgentRegistryError::UnsupportedHarness(request.harness));
         }

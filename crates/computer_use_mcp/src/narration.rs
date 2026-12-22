@@ -11,7 +11,7 @@ fn quiet(program: &str) -> Command {
 }
 
 /// Keep the silent original until all speech and the replacement file are ready.
-pub(super) async fn mix(path: &Path, cues: &[(u64, String)]) -> Option<()> {
+pub(super) async fn mix(path: &Path, cues: &[(u64, String)], duration: f64) -> Option<()> {
     let dir = tempfile::tempdir_in(path.parent()?).ok()?;
     let result = dir.path().join("demo.mp4");
     let mut mux = quiet("ffmpeg");
@@ -28,28 +28,33 @@ pub(super) async fn mix(path: &Path, cues: &[(u64, String)]) -> Option<()> {
         speech.stdin.take()?.write_all(text.as_bytes()).await.ok()?;
         speech.wait().await.ok()?.success().then_some(())?;
         mux.arg("-i").arg(audio);
-        graph.push_str(&format!("[{}:a]", i + 1));
-        if let Some((next, _)) = cues.get(i + 1) {
+        if i == 0 {
+            graph.push_str(&format!("[1:a]adelay={ms}:all=1"));
+        } else {
+            // Pad the accumulated track only when the next cue starts later.
             graph.push_str(&format!(
-                "atrim=duration={:.3},",
-                next.saturating_sub(*ms) as f64 / 1000.
+                ",apad=whole_dur={:.3}[prev{i}];[prev{i}][{}:a]concat=n=2:v=0:a=1",
+                *ms as f64 / 1000.,
+                i + 1
             ));
         }
-        graph.push_str(&format!("adelay={ms}:all=1[a{i}];"));
     }
-    for i in 0..cues.len() {
-        graph.push_str(&format!("[a{i}]"));
-    }
-    graph.push_str(&format!("amix=inputs={}:normalize=0,apad[out]", cues.len()));
+    // Pad short speech to the capture duration. For longer speech, hold the
+    // last frame until the finite audio track ends.
+    graph.push_str(&format!(
+        ",apad=whole_dur={duration:.6}[out];[0:v]tpad=stop_mode=clone:stop=-1[video]"
+    ));
     mux.args([
         "-filter_complex",
         &graph,
         "-map",
-        "0:v",
+        "[video]",
         "-map",
         "[out]",
         "-c:v",
-        "copy",
+        "libx264",
+        "-preset",
+        "ultrafast",
         "-c:a",
         "aac",
         "-shortest",

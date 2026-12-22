@@ -87,7 +87,7 @@ impl AcpHarness {
     pub(crate) fn from_manifest(harness: Harness) -> Result<Self, AgentDriverError> {
         if !matches!(
             harness,
-            Harness::Claude | Harness::Codex | Harness::Gemini | Harness::Pi
+            Harness::Claude | Harness::Codex | Harness::Gemini | Harness::Pi | Harness::Antigravity
         ) {
             return Err(AgentDriverError::HarnessSetupFailed {
                 harness: harness.to_string(),
@@ -103,7 +103,7 @@ impl AcpHarness {
     /// The terminal-based harness with the same identity, whose per-harness knowledge (install
     /// docs, auth checks) applies regardless of transport.
     fn pty_harness(&self) -> Option<Box<dyn ThirdPartyHarness>> {
-        if self.harness == Harness::Pi {
+        if self.harness == Harness::Pi || self.harness == Harness::Antigravity {
             return None;
         }
         match harness_kind(self.harness) {
@@ -150,7 +150,11 @@ impl ThirdPartyHarness for AcpHarness {
             Harness::Claude => CLIAgent::Claude,
             Harness::Codex => CLIAgent::Codex,
             Harness::Gemini => CLIAgent::Gemini,
-            Harness::Oz | Harness::OpenCode | Harness::Pi | Harness::Unknown => CLIAgent::Unknown,
+            Harness::Oz
+            | Harness::OpenCode
+            | Harness::Pi
+            | Harness::Antigravity
+            | Harness::Unknown => CLIAgent::Unknown,
         }
     }
 
@@ -225,9 +229,12 @@ impl ThirdPartyHarness for AcpHarness {
 
         // Keep the first-turn fallback for adapters without a session system prompt.
         let system_prompt_in_turn = match self.harness {
-            Harness::Claude | Harness::Oz | Harness::OpenCode | Harness::Pi | Harness::Unknown => {
-                system_prompt
-            }
+            Harness::Claude
+            | Harness::Oz
+            | Harness::OpenCode
+            | Harness::Pi
+            | Harness::Antigravity
+            | Harness::Unknown => system_prompt,
             Harness::Codex | Harness::Gemini => None,
         };
         let prompt_text = [
@@ -241,7 +248,7 @@ impl ThirdPartyHarness for AcpHarness {
         .filter(|part| !part.trim().is_empty())
         .collect::<Vec<_>>()
         .join("\n\n");
-        let claude_system_prompt = (self.harness == Harness::Claude)
+        let session_prompt = matches!(self.harness, Harness::Claude | Harness::Antigravity)
             .then_some(system_prompt)
             .flatten()
             .map(str::to_owned);
@@ -263,7 +270,7 @@ impl ThirdPartyHarness for AcpHarness {
             launch: self.launch.clone(),
             user_prompt: prompt.to_owned(),
             prompt_text,
-            claude_system_prompt,
+            session_prompt,
             prompt_without_system,
             harness_working_dir: harness_working_dir.to_path_buf(),
             task_id,
@@ -293,7 +300,7 @@ pub(crate) struct AcpHarnessRunner {
     user_prompt: String,
     /// The full text sent to the agent, including server-composed context.
     prompt_text: String,
-    claude_system_prompt: Option<String>,
+    session_prompt: Option<String>,
     prompt_without_system: String,
     harness_working_dir: PathBuf,
     task_id: Option<AmbientAgentTaskId>,
@@ -469,7 +476,11 @@ impl HarnessRunner for AcpHarnessRunner {
                 initialize.protocol_version,
                 initialize.auth_methods.len(),
             );
-            let meta = initialize.agent_capabilities.claude_system_prompt(self.claude_system_prompt.as_deref());
+            let meta = if self.harness == Harness::Antigravity {
+                self.session_prompt.as_deref().filter(|s| !s.trim().is_empty()).map(protocol::SessionRequestMeta::antigravity)
+            } else {
+                initialize.agent_capabilities.claude_system_prompt(self.session_prompt.as_deref())
+            };
             let sent_system_prompt = meta.is_some();
             let session: NewSessionResponse = connection
                 .request(

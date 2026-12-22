@@ -53,6 +53,19 @@ fn pi_uses_local_acp_without_a_hosted_or_pty_fallback() {
     assert!(auth_check_command_for(Harness::Pi).is_none());
 }
 
+#[test]
+fn antigravity_uses_only_installed_acp() {
+    let launch = super::acp::AcpLaunchSpec::for_harness(Harness::Antigravity).unwrap();
+    assert_eq!(launch.program, "antigravity");
+    assert_eq!(launch.args, ["acp"]);
+    let super::HarnessKind::ThirdParty(runner) = super::harness_kind(Harness::Antigravity).unwrap()
+    else {
+        panic!("Expected ACP");
+    };
+    assert!(!runner.drives_cli_agent_session());
+    assert!(auth_check_command_for(Harness::Antigravity).is_none());
+}
+
 fn assert_harness_setup_failed(err: &AgentDriverError) -> (&str, &str) {
     match err {
         AgentDriverError::HarnessSetupFailed { harness, reason } => (harness, reason),

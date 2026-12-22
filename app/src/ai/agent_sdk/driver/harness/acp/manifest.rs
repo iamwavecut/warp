@@ -101,6 +101,7 @@ fn default_manifest(harness: Harness) -> Option<HarnessManifest> {
         Harness::Codex => ("codex-acp", &[], Some(&CodexHarness)),
         Harness::Gemini => ("gemini", &["--experimental-acp"], Some(&GeminiHarness)),
         Harness::Pi => ("pi-acp", &[], None),
+        Harness::Antigravity => ("antigravity", &["acp"], None),
         Harness::Oz | Harness::OpenCode | Harness::Unknown => return None,
     };
     Some(HarnessManifest {

@@ -438,6 +438,7 @@ fn harness_label(harness: Harness) -> &'static str {
         Harness::Codex => "codex",
         Harness::Unknown => "unknown",
         Harness::Pi => "pi",
+        Harness::Antigravity => "antigravity",
     }
 }
 

@@ -1,5 +1,14 @@
 use serde_json::json;
 
+#[test]
+fn antigravity_session_appends_system_prompt_without_claude_options() {
+    let meta = super::SessionRequestMeta::antigravity("rules");
+    assert_eq!(
+        serde_json::to_value(meta).unwrap(),
+        serde_json::json!({"antigravity":{"systemPrompt":{"append":"rules"}}})
+    );
+}
+
 use super::*;
 
 #[test]

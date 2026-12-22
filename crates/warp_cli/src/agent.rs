@@ -108,13 +108,14 @@ impl HiddenComputerUseArgs {
         }
     }
 }
-const HARNESS_VALUE_VARIANTS: [Harness; 6] = [
+const HARNESS_VALUE_VARIANTS: [Harness; 7] = [
     Harness::Oz,
     Harness::Claude,
     Harness::OpenCode,
     Harness::Gemini,
     Harness::Codex,
     Harness::Pi,
+    Harness::Antigravity,
 ];
 
 /// The execution harness for an agent run.
@@ -136,6 +137,7 @@ pub enum Harness {
     Codex,
     /// Delegate to an installed local `pi-acp` adapter using ACP transport.
     Pi,
+    Antigravity,
     /// A harness produced by newer persisted state that this client doesn't
     /// recognize. Surfaced via deserialization fallbacks; never selectable from
     /// the CLI or harness dropdown.
@@ -159,6 +161,9 @@ impl ValueEnum for Harness {
                 .help("Delegate to the `opencode` CLI"),
             Harness::Gemini => PossibleValue::new("gemini").help("Delegate to the `gemini` CLI"),
             Harness::Codex => PossibleValue::new("codex").help("Delegate to the `codex` CLI"),
+            Harness::Antigravity => PossibleValue::new("antigravity").help(
+                "Run antigravity acp using your existing CLI provider and skills configuration",
+            ),
             Harness::Pi => {
                 PossibleValue::new("pi").help("Use an installed pi-acp adapter with ACP transport")
             }
@@ -180,9 +185,12 @@ impl Harness {
     pub fn parse_local_child_harness(value: &str) -> Option<Self> {
         match Self::parse_orchestration_harness(value) {
             Some(harness @ (Self::Claude | Self::OpenCode | Self::Codex)) => Some(harness),
-            Some(Self::Oz) | Some(Self::Gemini) | Some(Self::Pi) | Some(Self::Unknown) | None => {
-                None
-            }
+            Some(Self::Oz)
+            | Some(Self::Gemini)
+            | Some(Self::Pi)
+            | Some(Self::Antigravity)
+            | Some(Self::Unknown)
+            | None => None,
         }
     }
 
@@ -190,7 +198,7 @@ impl Harness {
     pub fn should_display_in_help_text(self) -> bool {
         match self {
             Self::Oz | Self::Claude | Self::OpenCode | Self::Gemini | Self::Codex => true,
-            Self::Pi => true,
+            Self::Pi | Self::Antigravity => true,
             Self::Unknown => false,
         }
     }
@@ -203,6 +211,7 @@ impl Harness {
             Self::Gemini => "Gemini CLI",
             Self::Codex => "Codex",
             Self::Pi => "Pi",
+            Self::Antigravity => "Antigravity",
             Self::Unknown => "Unknown",
         }
     }
@@ -222,6 +231,7 @@ impl Harness {
             "gemini" => Some(Harness::Gemini),
             "codex" => Some(Harness::Codex),
             "pi" => Some(Harness::Pi),
+            "antigravity" => Some(Harness::Antigravity),
             "unknown" => Some(Harness::Unknown),
             _ => None,
         }
@@ -240,6 +250,7 @@ impl Harness {
             Harness::Gemini => "gemini",
             Harness::Codex => "codex",
             Harness::Pi => "pi",
+            Harness::Antigravity => "antigravity",
             Harness::Unknown => "unknown",
         }
     }

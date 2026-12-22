@@ -155,7 +155,7 @@ pub(crate) fn harness_kind(harness: Harness) -> Result<HarnessKind, AgentDriverE
         Harness::Claude => Ok(HarnessKind::ThirdParty(Box::new(ClaudeHarness))),
         Harness::Codex => Ok(HarnessKind::ThirdParty(Box::new(CodexHarness))),
         Harness::OpenCode => Ok(HarnessKind::Unsupported(Harness::OpenCode)),
-        Harness::Pi => Ok(HarnessKind::ThirdParty(Box::new(
+        Harness::Pi | Harness::Antigravity => Ok(HarnessKind::ThirdParty(Box::new(
             acp::AcpHarness::from_manifest(harness)?,
         ))),
         Harness::Gemini => Ok(HarnessKind::ThirdParty(Box::new(GeminiHarness))),
@@ -287,6 +287,7 @@ pub(crate) fn harness_model_env_vars(
         | Harness::Gemini
         | Harness::Codex
         | Harness::Pi
+        | Harness::Antigravity
         | Harness::Unknown => {}
     }
 
