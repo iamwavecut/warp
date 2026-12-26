@@ -410,7 +410,15 @@ debug = "line-tables-only"
 # location while retaining the debug information.
 split-debuginfo = "unpacked"
 
+# Skip DWARF debuginfo for proc-macros and build scripts in dev/test builds.
+# They do not appear in runtime or test panic backtraces.
+[profile.dev.build-override]
+debug = 0
+
 [profile.dev.package]
+# Avoid 256-CGU generic/metadata duplication on the ~1.27M-LOC `warp` crate; speeds up both clean
+# and incremental dev/test builds.
+warp.codegen-units = 32
 # Improve the performance of core terminal logic.
 warp_terminal.opt-level = 3
 # Minimize the runtime overhead of CPU profiling at the cost of a small
@@ -441,6 +449,13 @@ fdeflate.opt-level = 3
 image.opt-level = 3
 png.opt-level = 3
 miniz_oxide.opt-level = 3
+
+# Skip DWARF line tables for third-party dependencies in dev/test builds.
+# Workspace crates still inherit `debug = "line-tables-only"` from `[profile.dev]`,
+# preserving full file:line backtraces for Warp code and demangled function names
+# for third-party frames while cutting clean build time and target/ size.
+[profile.dev.package."*"]
+debug = 0
 
 # A profile that behaves like release but enables ThinLTO, which should produce
 # binaries with better runtime performance with little build-time overhead.

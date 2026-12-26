@@ -1,5 +1,16 @@
 use super::*;
 
+#[test]
+fn bootstrap_pipe_preserves_script_and_eof() {
+    use std::io::Read;
+    let pipe = bootstrap_pipe(b"echo ready", ShellType::Zsh).unwrap();
+    let mut bytes = Vec::new();
+    File::from(pipe).read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, b"echo ready");
+    assert!(create_bootstrap_pipe_fd(ShellType::Fish).is_none());
+    assert!(bootstrap_pipe(&vec![0; MAX_BOOTSTRAP_PIPE_BYTES + 1], ShellType::Bash).is_none());
+}
+
 fn shell_starter(shell_type: ShellType, shell_path: &str) -> DirectShellStarter {
     DirectShellStarter::new_for_test(shell_type, PathBuf::from(shell_path), Vec::new())
 }

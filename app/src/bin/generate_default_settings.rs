@@ -8,10 +8,10 @@
 //! per-generator registration list to keep in sync.
 //!
 //! Usage:
-//!   cargo run --example generate_default_settings -- [--channel dev|preview|stable] <output_path>
+//!   cargo run --bin generate_default_settings -- [--channel dev|preview|stable] <output_path>
 //!
 //! Example:
-//!   cargo run --example generate_default_settings -- ./default_settings.toml
+//!   cargo run --bin generate_default_settings -- ./default_settings.toml
 
 use std::collections::HashSet;
 use std::path::PathBuf;

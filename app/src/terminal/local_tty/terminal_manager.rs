@@ -939,7 +939,13 @@ impl TerminalManager {
         let pid = pty.get_pid();
         #[cfg(unix)]
         let fd = pty.get_fd();
-
+        #[cfg(all(unix, feature = "local_fs"))]
+        {
+            let bootstrap_fd_shell = pty.bootstrap_fd_shell();
+            self.pty_controller.update(ctx, |controller, _| {
+                controller.set_pending_bootstrap_fd_shell(bootstrap_fd_shell);
+            });
+        }
         model.lock().set_shell_process_info(ShellProcessInfo {
             pid,
             #[cfg(unix)]
@@ -2050,6 +2056,10 @@ impl crate::terminal::TerminalManager for TerminalManager {
         let pid = pty.get_pid();
         #[cfg(unix)]
         let fd = pty.get_fd();
+        #[cfg(all(unix, feature = "local_fs"))]
+        self.pty_controller.update(ctx, |controller, _| {
+            controller.set_pending_bootstrap_fd_shell(pty.bootstrap_fd_shell());
+        });
         self.model.lock().set_shell_process_info(ShellProcessInfo {
             pid,
             #[cfg(unix)]
