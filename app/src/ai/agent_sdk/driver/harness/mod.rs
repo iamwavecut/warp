@@ -252,6 +252,17 @@ pub(crate) fn task_env_vars(
     task_env_vars_for_harness_name(task_id, parent_run_id, selected_harness)
 }
 
+fn antigravity_gateway_model<'a>(
+    url: Option<&str>,
+    protocol: Option<&str>,
+    model: &'a str,
+) -> Option<&'a str> {
+    (url.is_some_and(|s| !s.trim().is_empty())
+        && protocol.unwrap_or("openai") == "openai"
+        && model != "default")
+        .then_some(model)
+}
+
 /// Returns environment variables that configure the model for a third-party harness.
 /// Returns an empty map for Oz or when no model is specified.
 ///
@@ -282,12 +293,24 @@ pub(crate) fn harness_model_env_vars(
                 );
             }
         }
+        Harness::Antigravity => {
+            // The CLI owns provider selection and credentials. Only narrow its model for this run.
+            if let Some(model) = antigravity_gateway_model(
+                std::env::var("AGY_LLM_GATEWAY_URL").ok().as_deref(),
+                std::env::var("AGY_LLM_GATEWAY_WIRE_PROTOCOL")
+                    .ok()
+                    .as_deref(),
+                model_id,
+            ) {
+                env_vars.insert("AGY_LLM_GATEWAY_MODELS".into(), model.into());
+                env_vars.insert("AGY_LLM_GATEWAY_WIRE_PROTOCOL".into(), "openai".into());
+            }
+        }
         Harness::Oz
         | Harness::OpenCode
         | Harness::Gemini
         | Harness::Codex
         | Harness::Pi
-        | Harness::Antigravity
         | Harness::Unknown => {}
     }
 

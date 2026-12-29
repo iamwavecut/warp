@@ -1,4 +1,15 @@
 use std::io::Write as _;
+
+#[test]
+fn antigravity_gateway_rejects_native_or_unreadable_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    assert!(super::check_gateway(&path).is_err());
+    std::fs::write(&path, r#"{"modelProvider":"gemini"}"#).unwrap();
+    assert!(super::check_gateway(&path).is_err());
+    std::fs::write(&path, r#"{"modelProvider":"gateway"}"#).unwrap();
+    assert!(super::check_gateway(&path).is_ok());
+}
 use std::path::Path;
 use std::time::Duration;
 

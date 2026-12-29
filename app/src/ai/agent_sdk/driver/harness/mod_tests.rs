@@ -145,3 +145,16 @@ fn auth_check_command_for_unknown_is_none() {
     // returns None instead of panicking.
     assert!(auth_check_command_for(Harness::Unknown).is_none());
 }
+#[test]
+fn antigravity_gateway_only_selects_a_model_for_explicit_openai_endpoints() {
+    use super::antigravity_gateway_model;
+    assert_eq!(antigravity_gateway_model(None, None, "local"), None);
+    assert_eq!(
+        antigravity_gateway_model(Some("http://localhost:9000"), Some("other"), "local"),
+        None
+    );
+    assert_eq!(
+        antigravity_gateway_model(Some("http://localhost:9000"), None, "local"),
+        Some("local")
+    );
+}

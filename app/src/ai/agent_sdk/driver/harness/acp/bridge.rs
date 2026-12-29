@@ -127,6 +127,23 @@ fn render_bridge_command(
     }
 }
 
+fn check_gateway(path: &Path) -> Result<()> {
+    let settings = std::fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+    if settings
+        .as_ref()
+        .and_then(|s| s.get("modelProvider"))
+        .and_then(|v| v.as_str())
+        != Some("gateway")
+    {
+        anyhow::bail!(
+            "Set modelProvider to gateway in ~/.gemini/antigravity-cli/settings.json before using AGY_LLM_GATEWAY_URL"
+        );
+    }
+    Ok(())
+}
+
 /// Worker-side entry point. Only returns on failure; on success the agent's exit status becomes
 /// this process's.
 pub(crate) fn run_bridge(launch_file: &Path) -> Result<()> {
@@ -135,6 +152,18 @@ pub(crate) fn run_bridge(launch_file: &Path) -> Result<()> {
         .agent
         .split_first()
         .ok_or_else(|| anyhow!("The ACP launch file names no agent command"))?;
+    if program == "antigravity" && std::env::var_os("AGY_LLM_GATEWAY_URL").is_some() {
+        let url = std::env::var("AGY_LLM_GATEWAY_URL").context("Invalid gateway URL")?;
+        if url.trim().is_empty()
+            || std::env::var_os("AGY_LLM_GATEWAY_WIRE_PROTOCOL").is_some_and(|p| p != "openai")
+        {
+            anyhow::bail!(
+                "Antigravity requires a nonempty OpenAI Chat Completions gateway URL and openai protocol"
+            );
+        }
+        let home = dirs::home_dir().context("Cannot locate Antigravity settings")?;
+        check_gateway(&home.join(".gemini/antigravity-cli/settings.json"))?;
+    }
     let stream = connect_with_token(&launch.endpoint, &launch.token)?;
     #[cfg(unix)]
     {

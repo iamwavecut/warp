@@ -1719,6 +1719,7 @@ impl AgentDriver {
                 let runner = Self::prepare_harness(
                     &task.prompt,
                     &task.mcp_specs,
+                    task.computer_use_enabled,
                     harness.as_ref(),
                     &foreground,
                 )
@@ -1922,6 +1923,7 @@ impl AgentDriver {
     async fn prepare_harness(
         prompt: &AgentRunPrompt,
         mcp_specs: &[MCPSpec],
+        computer_use_enabled: Option<bool>,
         harness: &dyn ThirdPartyHarness,
         foreground: &ModelSpawner<Self>,
     ) -> Result<Arc<dyn harness::HarnessRunner>, AgentDriverError> {
@@ -1971,7 +1973,37 @@ impl AgentDriver {
             .spawn(move |_, ctx| Self::resolve_mcp_specs_to_json(&mcp_specs, &secrets, ctx))
             .await
             .map_err(|_| AgentDriverError::InvalidRuntimeState)?;
-        let resolved_mcp_servers = resolved_mcp_servers?;
+        let mut resolved_mcp_servers = resolved_mcp_servers?;
+        if let Some(args) = desktop_worker(
+            harness.harness(),
+            computer_use_enabled,
+            FeatureFlag::AgentModeComputerUse.is_enabled()
+                && FeatureFlag::LocalComputerUse.is_enabled()
+                && computer_use::is_supported_on_current_platform(),
+        ) {
+            let command = std::env::current_exe()
+                .ok()
+                .and_then(|path| path.into_os_string().into_string().ok())
+                .ok_or(AgentDriverError::InvalidRuntimeState)?;
+            let name = "warp-computer-use";
+            if resolved_mcp_servers.contains_key(name) {
+                return Err(AgentDriverError::HarnessSetupFailed {
+                    harness: harness.harness().to_string(),
+                    reason: format!("Duplicate MCP server: {name}"),
+                });
+            }
+            resolved_mcp_servers.insert(
+                name.to_owned(),
+                JSONMCPServer {
+                    transport_type: crate::ai::mcp::JSONTransportType::CLIServer {
+                        command,
+                        args: args.into_iter().map(str::to_owned).collect(),
+                        env: HashMap::new(),
+                        working_directory: None,
+                    },
+                },
+            );
+        }
         if !resolved_mcp_servers.is_empty() {
             log::info!(
                 "Resolved {} MCP server(s) for third-party harness",
@@ -3087,6 +3119,19 @@ fn harness_plugin_shell(
             None
         }
     }
+}
+
+fn desktop_worker(
+    harness: Harness,
+    enabled: Option<bool>,
+    supported: bool,
+) -> Option<[&'static str; 4]> {
+    (harness == Harness::Antigravity && enabled == Some(true) && supported).then_some([
+        "computer-use-mcp",
+        "--model-family",
+        "anthropic",
+        "--no-recording",
+    ])
 }
 
 #[cfg(test)]

@@ -2,6 +2,28 @@ use std::{collections::HashMap, ffi::OsString, fs, path::Path, time::Duration};
 
 use futures::channel::oneshot;
 use warp_cli::agent::Harness;
+
+#[test]
+fn antigravity_desktop_requires_opt_in_and_local_support() {
+    for (enabled, supported) in [(None, true), (Some(false), true), (Some(true), false)] {
+        assert!(super::desktop_worker(Harness::Antigravity, enabled, supported).is_none());
+    }
+    assert!(super::desktop_worker(Harness::Pi, Some(true), true).is_none());
+    assert_eq!(
+        super::desktop_worker(Harness::Antigravity, Some(true), true).unwrap(),
+        [
+            "computer-use-mcp",
+            "--model-family",
+            "anthropic",
+            "--no-recording"
+        ]
+    );
+}
+
+#[test]
+fn exited_shell_suggests_subshell() {
+    assert!(crate::ai::agent::RenderableAIError::AGENT_EXITED_SHELL_MESSAGE.contains("subshell"));
+}
 use warp_cli::{OZ_CLI_ENV, OZ_HARNESS_ENV, OZ_PARENT_RUN_ID_ENV, OZ_RUN_ID_ENV};
 
 use repo_metadata::{DirectoryWatcher, RepoMetadataEvent, RepoMetadataModel, RepositoryIdentifier};

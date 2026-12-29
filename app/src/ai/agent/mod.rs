@@ -708,8 +708,7 @@ pub enum RenderableAIError {
 }
 
 impl RenderableAIError {
-    pub const AGENT_EXITED_SHELL_MESSAGE: &str =
-        "The agent stopped because its command exited the shell.";
+    pub const AGENT_EXITED_SHELL_MESSAGE: &str = "The agent stopped because its command exited the shell. Check the command output before retrying. Run scripts that call exit in a subshell.";
 
     pub fn other(error_message: impl Into<String>, will_attempt_resume: bool) -> Self {
         Self::Other {

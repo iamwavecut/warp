@@ -323,7 +323,10 @@ fn preflight_named_execution(
     task: &Task,
     ctx: &AppContext,
 ) -> anyhow::Result<CustomProviderRoute> {
-    if config.computer_use_enabled == Some(true) && task.local_only {
+    if config.computer_use_enabled == Some(true)
+        && task.local_only
+        && task.harness.harness() != Harness::Antigravity
+    {
         anyhow::bail!("Warp computer-use overrides are unavailable for local named-agent runs");
     }
     let model_id = config
