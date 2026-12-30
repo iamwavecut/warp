@@ -289,19 +289,49 @@ fn resolve_repo_qualified(
         candidate_repo_roots = filtered;
     }
 
-    // Try each matching repo root in a stable order.
-    candidate_repo_roots.sort();
-
+    let mut matches = Vec::new();
     for repo_root in candidate_repo_roots {
         match resolve_in_single_repo_root(spec, &repo_root, skill_manager) {
-            Ok(resolved) => return Ok(resolved),
             Err(ResolveSkillError::NotFound { .. }) => {}
-            Err(err) => return Err(err),
+            result => matches.push((repo_root, result)),
         }
     }
 
+    if !matches.is_empty() {
+        let index = select_checkout(
+            matches.iter().map(|(root, _)| root.clone()).collect(),
+            working_dir,
+            &spec.to_string(),
+        )?;
+        return matches.swap_remove(index).1;
+    }
     Err(ResolveSkillError::NotFound {
         skill: spec.skill_identifier.clone(),
+    })
+}
+
+// Owner and repository names alone cannot distinguish different forge hosts.
+fn select_checkout(
+    roots: Vec<PathBuf>,
+    cwd: &Path,
+    skill: &str,
+) -> Result<usize, ResolveSkillError> {
+    if roots.len() == 1 {
+        return Ok(0);
+    }
+    let cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_owned());
+    if let Some((index, _)) = roots
+        .iter()
+        .map(|r| r.canonicalize().unwrap_or_else(|_| r.clone()))
+        .enumerate()
+        .filter(|(_, root)| cwd.starts_with(root))
+        .max_by_key(|(_, root)| root.components().count())
+    {
+        return Ok(index);
+    }
+    Err(ResolveSkillError::Ambiguous {
+        skill: skill.to_owned(),
+        candidates: roots,
     })
 }
 
@@ -479,6 +509,93 @@ fn resolve_from_root_path_by_directory_scan(
         }
     }
 
+    // A checked-out shared source is relative to the workspace. Resolve only
+    // the requested name and never fetch another repository or follow YAML chains.
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Reference {
+        source: PathBuf,
+        include: Vec<String>,
+    }
+    let name = &spec.skill_identifier;
+    if name.contains(['/', '\\']) || matches!(name.as_str(), "" | "." | "..") {
+        return Ok(None);
+    }
+    let Ok(root) = root.canonicalize() else {
+        return Ok(None);
+    };
+    let mut directories: Vec<_> = SKILL_PROVIDER_DEFINITIONS
+        .iter()
+        .map(|p| root.join(&p.skills_path))
+        .collect();
+    directories.push(root.join("skills"));
+    for directory in directories {
+        let Ok(directory) = directory.canonicalize() else {
+            continue;
+        };
+        if !directory.starts_with(&root) {
+            continue;
+        }
+        let Ok(files) = std::fs::read_dir(directory) else {
+            continue;
+        };
+        let mut files: Vec<_> = files
+            .flatten()
+            .map(|file| file.path())
+            .filter(|p| p.extension().is_some_and(|ext| ext == "yaml"))
+            .collect();
+        files.sort();
+        for reference in files {
+            let Ok(reference) = reference.canonicalize() else {
+                continue;
+            };
+            if !reference.starts_with(&root) || !reference.is_file() {
+                continue;
+            }
+            let Some(reference) = std::fs::read(&reference)
+                .ok()
+                .and_then(|bytes| serde_yaml::from_slice::<Reference>(&bytes).ok())
+            else {
+                continue;
+            };
+            if !reference.include.iter().any(|entry| {
+                entry == name
+                    || entry == "*"
+                    || entry == "skills/*"
+                    || entry == &format!("skills/{name}")
+                    || entry == &format!("skills/{name}/SKILL.md")
+            }) || reference.source.is_absolute()
+                || reference
+                    .source
+                    .components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir))
+            {
+                continue;
+            }
+            let Ok(source) = root.join(reference.source).canonicalize() else {
+                continue;
+            };
+            if !source.starts_with(&root) {
+                continue;
+            }
+            let Ok(path) = source
+                .join("skills")
+                .join(name)
+                .join(SKILL_FILE_NAME)
+                .canonicalize()
+            else {
+                continue;
+            };
+            if !path.starts_with(&source) || !path.is_file() {
+                continue;
+            }
+            let parsed = parse_skill(&path).map_err(|err| ResolveSkillError::ParseFailed {
+                path: path.clone(),
+                message: err.to_string(),
+            })?;
+            return Ok(Some(to_resolved_skill(path, parsed)));
+        }
+    }
     Ok(None)
 }
 

@@ -6,6 +6,70 @@ use warp_cli::skill::SkillSpec;
 
 use super::*;
 
+#[test]
+fn shared_yaml_selects_local_skill_after_direct_skills() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let shared = root.join("vendor/shared/skills/review/SKILL.md");
+    write_skill_file(&shared, "review", "shared", "shared instructions")?;
+    let spec = SkillSpec::without_repo("review".into());
+    let dir = root.join(".agents/skills");
+    fs::create_dir_all(&dir)?;
+    let reference = dir.join("shared.yaml");
+    let find = || resolve_from_root_path_by_directory_scan(&spec, root);
+    fs::write(&reference, "source: vendor/shared\ninclude: [other]")?;
+    assert!(find()?.is_none());
+    fs::write(&reference, "source: vendor/shared\ninclude: [review]")?;
+    assert_eq!(find()?.unwrap().skill_path, shared.canonicalize()?);
+    fs::write(
+        &reference,
+        "source: vendor/shared\ninclude: [skills/review/SKILL.md]",
+    )?;
+    assert_eq!(find()?.unwrap().skill_path, shared.canonicalize()?);
+    let direct = root.join(".claude/skills/review/SKILL.md");
+    write_skill_file(&direct, "review", "direct", "direct instructions")?;
+    assert_eq!(find()?.unwrap().skill_path, direct);
+    Ok(())
+}
+
+#[test]
+fn shared_yaml_cannot_import_outside_checkout() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("repo");
+    fs::create_dir_all(root.join(".agents/skills"))?;
+    write_skill_file(
+        &tmp.path().join("skills/review/SKILL.md"),
+        "review",
+        "other",
+        "outside",
+    )?;
+    fs::write(
+        root.join(".agents/skills/review.yaml"),
+        "source: ..\ninclude: [review]",
+    )?;
+    assert!(
+        resolve_from_root_path_by_directory_scan(&SkillSpec::without_repo("review".into()), &root)?
+            .is_none()
+    );
+    Ok(())
+}
+
+#[test]
+fn qualified_skill_never_chooses_between_different_checkouts() {
+    let roots = vec![
+        PathBuf::from("enterprise/repo"),
+        PathBuf::from("public/repo"),
+    ];
+    assert_eq!(
+        select_checkout(roots.clone(), Path::new("public/repo/src"), "repo:review").unwrap(),
+        1
+    );
+    assert!(matches!(
+        select_checkout(roots, Path::new("other"), "repo:review"),
+        Err(ResolveSkillError::Ambiguous { .. })
+    ));
+}
+
 fn write_skill_file(path: &Path, name: &str, description: &str, body: &str) -> Result<()> {
     let parent = path
         .parent()
