@@ -48,6 +48,34 @@ fn protocol_endpoint(api_type: CustomApiType) -> &'static str {
 }
 
 #[test]
+fn direct_protocol_anthropic_effort_is_optional_and_not_sent_to_chat() {
+    let mut route = protocol_route(
+        CustomApiType::AnthropicMessages,
+        "http://localhost/v1".into(),
+    );
+    let request = protocol_request(vec![ChatMessage::user("Hello".into())]);
+    for effort in [None, Some("  ")] {
+        route.capabilities.reasoning_effort = effort.map(str::to_owned);
+        assert!(
+            protocols::request_body(&route, &request)
+                .unwrap()
+                .get("output_config")
+                .is_none()
+        );
+    }
+    route.capabilities.reasoning_effort = Some(" high ".into());
+    let body = protocols::request_body(&route, &request).unwrap();
+    assert_eq!(body["output_config"]["effort"], "high");
+    route.api_type = CustomApiType::OpenAiCompatible;
+    assert!(
+        protocols::request_body(&route, &request)
+            .unwrap()
+            .get("output_config")
+            .is_none()
+    );
+}
+
+#[test]
 fn direct_protocol_responses_effort_is_optional_and_trimmed() {
     let mut route = protocol_route(CustomApiType::OpenAiResponses, "http://localhost/v1".into());
     let request = protocol_request(vec![ChatMessage::user("Hello".into())]);

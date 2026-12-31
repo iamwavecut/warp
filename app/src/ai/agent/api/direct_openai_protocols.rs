@@ -466,6 +466,15 @@ fn anthropic_request_with_replay_policy(
     }
     let mut body = json!({"model": request.model, "messages": messages,
         "stream": request.stream, "max_tokens": ANTHROPIC_MAX_OUTPUT_TOKENS});
+    if let Some(effort) = route
+        .capabilities
+        .reasoning_effort
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        body["output_config"] = json!({"effort": effort});
+    }
     if !system.is_empty() {
         body["system"] = Value::Array(system);
     }

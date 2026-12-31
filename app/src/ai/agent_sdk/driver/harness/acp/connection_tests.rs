@@ -13,6 +13,34 @@ use warpui::r#async::executor::Background;
 
 use super::{AcpConnection, AgentRequestHandler, InboundNotification, RpcError};
 
+#[test]
+fn acp_turn_errors_explain_provider_failures_without_echoing_details() {
+    for (code, data, hint) in [
+        (-32000, Value::Null, "credentials"),
+        (
+            -32603,
+            json!({"codexErrorInfo":"usageLimitExceeded"}),
+            "limit",
+        ),
+        (
+            -32603,
+            json!("You have reached your specified workspace API usage limits"),
+            "limit",
+        ),
+    ] {
+        let error: RpcError =
+            serde_json::from_value(json!({"code":code,"message":"private detail","data":data}))
+                .unwrap();
+        assert!(error.to_string().contains(hint));
+        assert!(!error.to_string().contains("private detail"));
+        assert!(error.allows_follow_up());
+    }
+    assert_eq!(
+        RpcError::internal("other").to_string(),
+        "ACP error -32603: other"
+    );
+}
+
 /// One direction of an in-memory pipe.
 fn pipe() -> (PipeWriter, PipeReader) {
     let (tx, rx) = mpsc::unbounded();

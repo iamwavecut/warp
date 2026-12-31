@@ -54,7 +54,7 @@ pub const CUSTOM_PROVIDER_MIN_CONTEXT_WINDOW_TOKENS: u32 = 256;
 #[serde(default)]
 #[schemars(description = "Capabilities declared for a custom LLM provider.")]
 pub struct CustomProviderCapabilities {
-    /// Optional reasoning effort for direct Responses requests.
+    /// Optional reasoning effort for direct Responses and Anthropic Messages requests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<String>,
     /// Whether the endpoint accepts chat requests using its selected protocol.

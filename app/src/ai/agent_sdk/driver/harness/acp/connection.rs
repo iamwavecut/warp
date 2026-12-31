@@ -33,7 +33,7 @@ const INTERNAL_ERROR: i64 = -32603;
 
 /// A JSON-RPC error returned to the agent for a request it made to us.
 #[derive(Debug, Deserialize, thiserror::Error)]
-#[error("ACP error {code}: {message}")]
+#[error("ACP error {code}: {}", self.display_message())]
 pub(super) struct RpcError {
     pub code: i64,
     pub message: String,
@@ -41,6 +41,24 @@ pub(super) struct RpcError {
 }
 
 impl RpcError {
+    fn display_message(&self) -> &str {
+        const LIMIT: &str = "You have reached your specified workspace API usage limits";
+        if self.code == -32000 {
+            return "Check the local agent's provider credentials and retry.";
+        }
+        if self.code == INTERNAL_ERROR
+            && (self.message.contains(LIMIT)
+                || self.data.as_ref().is_some_and(|data| {
+                    data.as_str().is_some_and(|s| s.contains(LIMIT))
+                        || data.get("codexErrorInfo").and_then(Value::as_str)
+                            == Some("usageLimitExceeded")
+                }))
+        {
+            return "The provider's usage limit was reached. Retry later or select another provider.";
+        }
+        &self.message
+    }
+
     /// A prompt rejection does not close the session unless the agent reports it missing.
     pub(super) fn allows_follow_up(&self) -> bool {
         self.code != -32002
