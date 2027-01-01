@@ -149,12 +149,20 @@ pub(super) fn request_body(
     route: &CustomProviderRoute,
     request: &ChatCompletionRequest,
 ) -> Result<Value, AIApiError> {
-    match route.api_type {
+    let mut body = match route.api_type {
         CustomApiType::OpenAiCompatible => serde_json::to_value(request)
             .map_err(|_| invalid("Failed to encode the direct provider request")),
         CustomApiType::OpenAiResponses => responses_request(route, request),
         CustomApiType::AnthropicMessages => anthropic_request(route, request),
+    }?;
+    if let Some(cap) = route.capabilities.max_output_tokens.filter(|cap| *cap > 0) {
+        let field = match route.api_type {
+            CustomApiType::OpenAiResponses => "max_output_tokens",
+            CustomApiType::OpenAiCompatible | CustomApiType::AnthropicMessages => "max_tokens",
+        };
+        body[field] = json!(cap);
     }
+    Ok(body)
 }
 
 fn responses_request(

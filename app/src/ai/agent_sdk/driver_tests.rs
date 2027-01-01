@@ -4,6 +4,49 @@ use futures::channel::oneshot;
 use warp_cli::agent::Harness;
 
 #[test]
+fn claude_limits_require_matching_local_endpoint_and_model() {
+    let mut env = HashMap::new();
+    env.insert(
+        OsString::from("ANTHROPIC_MODEL"),
+        OsString::from("explicit"),
+    );
+    assert_eq!(
+        super::launch_value(&env, "ANTHROPIC_MODEL").as_deref(),
+        Some("explicit")
+    );
+    env.clear();
+    for (url, model) in [("http://other", "m"), ("http://local", "other")] {
+        super::apply_claude_limits(
+            &mut env,
+            url,
+            model,
+            "http://local",
+            "m",
+            Some(16000),
+            Some(2048),
+        );
+        assert!(env.is_empty());
+    }
+    super::apply_claude_limits(
+        &mut env,
+        "http://local/",
+        "m",
+        "http://local",
+        "m",
+        Some(16000),
+        Some(2048),
+    );
+    assert_eq!(
+        env[std::ffi::OsStr::new("CLAUDE_CODE_MAX_CONTEXT_TOKENS")],
+        "16000"
+    );
+    assert_eq!(
+        env[std::ffi::OsStr::new("CLAUDE_CODE_MAX_OUTPUT_TOKENS")],
+        "2048"
+    );
+}
+
+#[test]
 fn antigravity_desktop_requires_opt_in_and_local_support() {
     for (enabled, supported) in [(None, true), (Some(false), true), (Some(true), false)] {
         assert!(super::desktop_worker(Harness::Antigravity, enabled, supported).is_none());

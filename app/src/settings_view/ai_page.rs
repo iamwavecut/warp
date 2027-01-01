@@ -6800,6 +6800,11 @@ fn sync_llm_provider_editors_to_settings(
             }
         };
         config.api_type = provider.initial_config.api_type;
+        config.capabilities.max_output_tokens = live_providers
+            .get(live_index)
+            .unwrap_or(&provider.initial_config)
+            .capabilities
+            .max_output_tokens;
         config.capabilities.reasoning_effort = live_providers
             .get(live_index)
             .unwrap_or(&provider.initial_config)

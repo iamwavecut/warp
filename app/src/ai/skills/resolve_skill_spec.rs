@@ -225,12 +225,28 @@ pub async fn clone_repo_for_skill(
         return Err(ResolveSkillError::CloneFailed {
             org: org.to_string(),
             repo: repo.to_string(),
-            message: stderr.trim().to_string(),
+            message: skill_clone_error(&stderr),
         });
     }
 
     log::info!("Successfully cloned {org}/{repo}");
     Ok(())
+}
+
+fn skill_clone_error(stderr: &str) -> String {
+    let lower = stderr.to_ascii_lowercase();
+    if [
+        "repository not found",
+        "authentication failed",
+        "could not read username",
+        "could not read password",
+    ]
+    .iter()
+    .any(|phrase| lower.contains(phrase))
+    {
+        return "Cannot access the skill repository on github.com. Check its name and, for private repositories, your local Git credentials and read access.".into();
+    }
+    "Git could not clone the skill repository. Check local Git settings, network access and available disk space.".into()
 }
 
 fn resolve_repo_qualified(

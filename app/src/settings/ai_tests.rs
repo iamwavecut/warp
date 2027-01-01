@@ -187,6 +187,7 @@ fn custom_provider_capabilities_round_trip_explicit_values() {
         transcription: true,
         transcription_model: Some("local-whisper".to_string()),
         context_window_tokens: Some(32_000),
+        max_output_tokens: None,
         reasoning_effort: None,
     };
     let provider = CustomProviderConfig {

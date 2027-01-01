@@ -48,6 +48,28 @@ fn protocol_endpoint(api_type: CustomApiType) -> &'static str {
 }
 
 #[test]
+fn direct_protocol_output_cap_uses_the_selected_wire_format() {
+    let request = protocol_request(vec![ChatMessage::user("Hello".into())]);
+    for (api, field) in [
+        (CustomApiType::OpenAiCompatible, "max_tokens"),
+        (CustomApiType::OpenAiResponses, "max_output_tokens"),
+        (CustomApiType::AnthropicMessages, "max_tokens"),
+    ] {
+        let mut route = protocol_route(api, "http://localhost/v1".into());
+        let original = protocols::request_body(&route, &request).unwrap();
+        route.capabilities.max_output_tokens = Some(0);
+        assert_eq!(protocols::request_body(&route, &request).unwrap(), original);
+        route.capabilities.max_output_tokens = Some(1536);
+        let body = protocols::request_body(&route, &request).unwrap();
+        assert_eq!(body[field], 1536);
+        assert_eq!(
+            body.get("max_output_tokens").is_some(),
+            field == "max_output_tokens"
+        );
+    }
+}
+
+#[test]
 fn direct_protocol_anthropic_effort_is_optional_and_not_sent_to_chat() {
     let mut route = protocol_route(
         CustomApiType::AnthropicMessages,

@@ -422,6 +422,39 @@ impl From<PrepareEnvironmentError> for AgentDriverError {
     }
 }
 
+fn launch_value(env: &HashMap<OsString, OsString>, key: &str) -> Option<String> {
+    match env.get(std::ffi::OsStr::new(key)) {
+        Some(value) => value.to_str().map(str::to_owned),
+        None => std::env::var(key).ok(),
+    }
+}
+
+fn apply_claude_limits(
+    env: &mut HashMap<OsString, OsString>,
+    url: &str,
+    model: &str,
+    base_url: &str,
+    route_model: &str,
+    context: Option<u32>,
+    output: Option<u32>,
+) {
+    if model.is_empty()
+        || model != route_model
+        || url.is_empty()
+        || url.trim_end_matches('/') != base_url.trim_end_matches('/')
+    {
+        return;
+    }
+    for (key, value) in [
+        ("CLAUDE_CODE_MAX_CONTEXT_TOKENS", context),
+        ("CLAUDE_CODE_MAX_OUTPUT_TOKENS", output),
+    ] {
+        if let Some(value) = value.filter(|v| *v > 0) {
+            env.insert(key.into(), value.to_string().into());
+        }
+    }
+}
+
 impl AgentDriver {
     pub fn new(
         options: AgentDriverOptions,
@@ -468,6 +501,38 @@ impl AgentDriver {
             selected_harness,
             third_party_harness_model_config.as_ref(),
         ));
+        if selected_harness == Harness::Claude
+            && let Some(route) = &direct_provider_route
+            && matches!(
+                route.api_type,
+                crate::settings::ai::CustomApiType::AnthropicMessages
+            )
+            && let Some(url) = launch_value(&env_vars, "ANTHROPIC_BASE_URL")
+            && !url.is_empty()
+            && url.trim_end_matches('/') == route.base_url.trim_end_matches('/')
+            && let Some(model) = launch_value(&env_vars, "ANTHROPIC_MODEL")
+        {
+            let qualified = format!("custom/{}/{}", route.provider_name, route.model);
+            let model = if model == qualified {
+                env_vars.insert("ANTHROPIC_MODEL".into(), route.model.clone().into());
+                env_vars.insert(
+                    "ANTHROPIC_CUSTOM_MODEL_OPTION".into(),
+                    route.model.clone().into(),
+                );
+                route.model.as_str()
+            } else {
+                model.as_str()
+            };
+            apply_claude_limits(
+                &mut env_vars,
+                &url,
+                model,
+                &route.base_url,
+                &route.model,
+                route.capabilities.context_window_tokens,
+                route.capabilities.max_output_tokens,
+            );
+        }
 
         // Signal to third-party harnesses (e.g. Claude Code) that we're in a sandbox
         // so they allow root execution with permissive flags.

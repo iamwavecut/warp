@@ -142,6 +142,7 @@ fn provider_editor_save_preserves_capabilities_when_provider_is_renamed() {
         transcription: false,
         transcription_model: None,
         context_window_tokens: Some(32_000),
+        max_output_tokens: None,
         reasoning_effort: None,
     };
 

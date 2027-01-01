@@ -7,6 +7,20 @@ use warp_cli::skill::SkillSpec;
 use super::*;
 
 #[test]
+fn skill_clone_guidance_is_local_and_does_not_echo_private_details() {
+    for failure in [
+        "Repository not found",
+        "Authentication failed",
+        "could not read Username",
+    ] {
+        let hint = skill_clone_error(&format!("fatal: {failure} private detail"));
+        assert!(hint.contains("github.com"));
+        assert!(!hint.contains("private detail"));
+    }
+    assert!(!skill_clone_error("unknown private detail").contains("private detail"));
+}
+
+#[test]
 fn shared_yaml_selects_local_skill_after_direct_skills() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let root = tmp.path();
